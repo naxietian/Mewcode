@@ -5,6 +5,7 @@
 import { AppShell, Badge, Box, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useSessionStore } from '../stores/session';
+import { useStreamStore } from '../stores/stream';
 
 export type LinkState = 'online' | 'reconnecting' | 'offline';
 
@@ -51,7 +52,10 @@ export function Shell(props: { link: LinkState; children: ReactNode; footer?: Re
                 key={s.sessionId}
                 data-testid="session-item"
                 data-active={s.sessionId === currentId}
-                onClick={() => setCurrent(s.sessionId)}
+                onClick={() => {
+                  setCurrent(s.sessionId);
+                  useStreamStore.getState().reset();
+                }}
                 style={{ padding: '6px 8px', borderRadius: 6, background: s.sessionId === currentId ? 'var(--mantine-color-default-hover)' : undefined }}
               >
                 <Text size="sm" truncate>

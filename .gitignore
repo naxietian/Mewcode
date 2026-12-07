@@ -23,3 +23,5 @@ frontend/dist/
 
 # 执行计划用的临时账本（git 历史才是记录）
 .superpowers/
+
+gradle/wrapper/daemon/

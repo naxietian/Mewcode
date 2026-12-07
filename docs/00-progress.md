@@ -19,8 +19,12 @@
 
 ## 当前阶段
 
-阶段 1（浏览器闭环）**计划已写、等待用户审批**（`plan-m1-frontend.md` + `tasks-m1.md`）。
-git 已初始化：`git init` + 基线提交 `3a871a8`（已把 `gradle/wrapper/caches/` 排除出仓库），工作区干净。
+阶段 1（浏览器闭环）**代码已写到 Task 13，用户主动暂停，明天继续**（2026-12-07 21:5x 暂停）。
+
+- 分支 `feat/m1-web`，Task 1–12 已提交；工作区有一组待提交改动（Task 13：静态托管 + 应用装配 + SSE 传输修复）。
+- **重要修复**：Javalin 的 `SseHandler` 在 `ctx.async(...)` 回调返回时就关连接，撑不住长连接——改为自建 `ServletSseSink`（`startAsync` + 持有 `ServletOutputStream`），`/events` 才真正常驻。已用 `curl` 与浏览器验证。
+- Task 13 已验证：`frontend` 构建产物打进 jar 的 `web/`；`/` 直接吐 `index.html`（302 会丢 `?token=`）；`/assets/*` 200；无 token 的 `/sessions` 401；带 token 200；浏览器打开可见顶栏/会话列表/空时间线/输入区。
+- **待办**：提交这批改动 → Task 14（`scripts/accept-m1.ps1` 自动化可测部分 + `checklist-v1.md` 手工验收 AC1–AC9：刷新不丢任务、拔网线重连、断线审批、1000 块 60fps）→ 更新本文件。
 
 ## 已冻结的决策（改动须写 ADR，不得直接改）
 

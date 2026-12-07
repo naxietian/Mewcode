@@ -44,11 +44,12 @@ import com.mewcode.worktree.WorktreeManager;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
-import io.javalin.http.sse.SseHandler;
+import io.javalin.http.staticfiles.Location;
 import io.javalin.websocket.WsContext;
 
 import com.mewcode.remote.protocol.ApprovalRegistry;
 import com.mewcode.remote.protocol.JavalinSseSink;
+import com.mewcode.remote.protocol.ServletSseSink;
 import com.mewcode.remote.protocol.ServerToken;
 import com.mewcode.remote.protocol.SseHub;
 
@@ -139,11 +140,24 @@ public class RemoteServer {
         hub = new SseHub(4096, sessionId);
         publish("commands", buildCommandList());
 
-        Javalin app = Javalin.create()
+        // 打包后的前端在 classpath:/web（见 build.gradle.kts 的 shadowJar）：
+        // 有就交给静态文件处理器，没有则退回内置说明页，开发模式用 Vite 代理。
+        boolean hasBundledWeb = getClass().getResource("/web/index.html") != null;
+
+        Javalin app = Javalin.create(cfg -> {
+            if (hasBundledWeb) {
+                cfg.staticFiles.add(s -> {
+                    s.directory = "/web";
+                    s.location = Location.CLASSPATH;
+                    s.hostedPath = "/";
+                });
+            }
+        })
                 // 除静态页与健康检查外，一律要 Bearer 令牌（transport.md §7）
                 .before(ctx -> {
                     String path = ctx.path();
-                    if (path.equals("/") || path.equals("/healthz")) {
+                    if (path.equals("/") || path.equals("/index.html") || path.equals("/healthz")
+                            || path.startsWith("/assets/")) {
                         return;
                     }
                     if (!authorized(ctx)) {
@@ -151,18 +165,38 @@ public class RemoteServer {
                     }
                 })
                 .get("/", ctx -> {
+                    if (hasBundledWeb) {
+                        // 直接吐出 index.html：302 会丢掉 ?token=，前端就拿不到令牌
+                        try (var in = getClass().getResourceAsStream("/web/index.html")) {
+                            ctx.contentType("text/html; charset=utf-8");
+                            ctx.result(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                        return;
+                    }
                     ctx.contentType("text/html; charset=utf-8");
                     ctx.result(WebContent.INDEX_HTML);
                 })
                 .get("/healthz", ctx -> ctx.json(Map.of("ok", true)))
-                .get("/events", new SseHandler(client -> {
-                    client.keepAlive();
-                    hub.attach(new JavalinSseSink(client), client.ctx().header("Last-Event-ID"));
+                .get("/events", ctx -> {
+                    // 自己 startAsync：Javalin 的 SseHandler 回调一返回就关连接，撑不住长连接
+                    var async = ctx.req().startAsync();
+                    async.setTimeout(0);
+                    jakarta.servlet.http.HttpServletResponse resp =
+                            (jakarta.servlet.http.HttpServletResponse) async.getResponse();
+                    resp.setStatus(200);
+                    resp.setCharacterEncoding("UTF-8");
+                    resp.setContentType("text/event-stream");
+                    resp.setHeader("Cache-Control", "no-cache");
+                    resp.setHeader("X-Accel-Buffering", "no");
+                    resp.flushBuffer();
+
+                    var sink = new ServletSseSink(async, resp.getOutputStream());
+                    hub.attach(sink, ctx.header("Last-Event-ID"));
                     publish("connected", Map.of(
                             "session", sessionId,
                             "cwd", System.getProperty("user.dir")
                     ));
-                }))
+                })
                 .get("/sessions", ctx -> ctx.json(List.of(Map.of(
                         "sessionId", sessionId,
                         "cwd", System.getProperty("user.dir")))))
