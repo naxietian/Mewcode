@@ -1,6 +1,7 @@
-import { Badge, Box, Code, Group, Paper, Text } from '@mantine/core';
+import { Badge, Box, Group, Paper, Text } from '@mantine/core';
 import type { Block } from '../stores/reduce';
 import { describeTool } from '../lib/toolSchema';
+import { DiffView } from './DiffView';
 
 /** 工具卡（D6 schema 驱动）：工具名 + 参数摘要 + 结果；文件变更留给 DiffView（Task 10）。 */
 export function ToolCard({ block }: { block: Block }) {
@@ -39,14 +40,10 @@ export function ToolCard({ block }: { block: Block }) {
       )}
 
       {view.file && (
-        <Code block mt="xs" style={{ maxHeight: 120, overflow: 'auto', fontSize: 'var(--mantine-font-size-xs)' }}>
-          {`- ${truncate(view.file.before)}\n+ ${truncate(view.file.after)}`}
-        </Code>
+        <Box mt="xs">
+          <DiffView file={view.file} />
+        </Box>
       )}
     </Paper>
   );
-}
-
-function truncate(text: string, max = 400): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
