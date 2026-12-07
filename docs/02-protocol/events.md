@@ -1,0 +1,162 @@
+# 事件契约 v0.1-draft（待审批）
+
+> 状态：**草案，字段与命名尚未冻结**。冻结后只允许"加字段/加类型"，不允许改名或改语义。
+> 上位文件：[spec-visual-v1.md](../03-frontend/spec-visual-v1.md)；选型依据：[frontend-selection-checklist.md](../frontend-selection-checklist.md) §1.5、§4
+> 机器可读版本：`schema/`（待生成）；本文与 schema 冲突时以 schema 为准。
+
+## 1. 传输分工（一句话规则）
+
+**Agent 事件只走 SSE 下行；WS 只承载上行指令，永不回显事件；请求-响应型操作（审批答复、发消息）走 REST。**
+
+| 通道 | 用途 | 不用它做什么 |
+|---|---|---|
+| `GET /events`（SSE） | 全部下行事件，带 `id` = `seq` | 不作为上行，不承载审批答复 |
+| `WS /ws` | 只上行：中断、追加输入、终端按键 | 不回显事件，不重复下发 |
+| `POST /messages` | 用户发消息 | 不返回事件流 |
+| `POST /approvals/{id}`、`GET /approvals` | 审批答复 / 查询未决项 | 不阻塞等待 |
+| `GET /healthz` | 壳层就绪探测 | — |
+
+理由：上行要低延迟与顺序（WS），下行要断线重连与补发（SSE 自带 `Last-Event-ID`）。两条通道各管一个方向，从结构上消除双发、去重与乱序。
+
+## 2. 帧格式
+
+现状是 `{type, data}`，无序号、无会话标识、无时间戳。目标 v1：
+
+```json
+{
+  "type": "tool_use",
+  "seq": 1042,
+  "sessionId": "s_20261207_ab12",
+  "ts": 1767000000123,
+  "data": { }
+}
+```
+
+| 字段 | 必有 | 语义 |
+|---|---|---|
+| `type` | 是 | 事件类型，蛇形命名，稳定不变 |
+| `seq` | 是 | 服务端分配，会话内单调递增、不跳号；**全局唯一顺序源** |
+| `sessionId` | 是 | 事件所属会话；前端按它路由，A 会话事件不得进入 B |
+| `ts` | 是 | 服务端毫秒时间戳，仅用于展示，不用于排序 |
+| `data` | 是 | 类型专属负载；无负载时为 `{}`，不省略 |
+
+`seq` 规则：从 1 开始；服务端只增不减；同一 `seq` 永不重复下发；环形缓冲按会话保留最近 N 帧（建议 2000，待定）。**前端只能以 `seq` 判断连续性**，不得依赖时间戳。
+
+## 3. 下行事件
+
+### 3.1 已有（沿用，补字段）
+
+| type | data 字段 | 语义 |
+|---|---|---|
+| `connected` | `session`, `cwd`, `serverVersion` | 建连后首个事件；可重复下发 |
+| `commands` | `commands[]` | 可用命令列表 |
+| `stream_text` | `text` | 助手增量文本；需按 `seq` 拼接到当前助手消息 |
+| `thinking_text` | `text` | 思考增量文本 |
+| `stream_end` | `text`（本段全文） | 一段流式文本结束；可多次出现 |
+| `tool_use` | `toolId`, `toolName`, `args` | 工具开始；`toolId` 为本次调用唯一标识 |
+| `tool_result` | `toolId`, `toolName`, `output`, `isError`, `elapsed` | 工具结束 |
+| `permission_request` | `id`, `toolName`, `description`, `expiresAt` | 审批请求（`expiresAt` 新增/待定） |
+| `ask_user` | `id`, `questions[{question, options[{label, description}]}]` | 追问请求 |
+| `turn_complete` | `turn` | 一轮结束 |
+| `loop_complete` | `totalTurns` | 整个循环结束 |
+| `usage` | `inputTokens`, `outputTokens`, `cacheReadTokens?`, `cacheWriteTokens?` | 用量；缓存字段待定 |
+| `error` | `message`, `code?` | 错误；`code` 待定 |
+| `compact` | `message` | 上下文压缩提示 |
+| `retry` | `reason`, `waitMs` | LLM 重试提示 |
+| `system` | `message` | 系统提示文本 |
+| `command_done` | `{}` | 命令执行完成（替代超时猜测） |
+| `clear` | `{}` | 清空当前会话视图 |
+| `replay_user` / `replay_assistant` | `content` | 历史回放 |
+| `pong` | `{}` | 应用层心跳应答 |
+
+### 3.2 新增（v1 必须）
+
+| type | data 字段 | 语义 | 服务的需求 |
+|---|---|---|---|
+| `tool_output_chunk` | `toolId`, `chunk`, `stream`(stdout/stderr) | 工具执行中的增量输出 | F8 |
+| `file_change` | `path`, `kind`(create/modify/delete), `before`, `after`, `toolId` | 结构化文件变更 | F14 |
+| `approval_expired` | `id`, `reason` | 审批超时失效 | F11/F12 |
+| `approval_cancelled` | `id`, `reason` | 审批被中断取消 | F11/F12 |
+| `context_usage` | `inputTokens`, `maxContext`, `percent` | 上下文占比（与 `usage` 合并或并存，待定） | F15 |
+
+### 3.3 预留（v1 不下发，前端须忽略）
+
+`plan_update`、`subagent_progress`、`terminal_output`、`a2ui_chunk`。
+
+## 4. 上行指令
+
+| type | data | 说明 |
+|---|---|---|
+| `user_message` | `content`, `conversationId?` | 发消息（REST `POST /messages` 为 v1 正式入口；WS 版本保留兼容） |
+| `permission_response` | `id`, `response`(allow/allowAlways/deny), `feedback` | 建议走 `POST /approvals/{id}` |
+| `ask_user_response` | `id`, `answers{问题: 选项}` | 部分回答是否允许待定 |
+| `cancel` | `{}` | 中断当前生成 |
+| `ping` | `{}` | 保活 |
+
+## 5. 重放
+
+- 客户端首次连接：`GET /events`，可选 `?lastEventId=<seq>`。
+- 浏览器原生重连：`EventSource` 自动带 `Last-Event-ID`，服务端据此补发 `seq > lastEventId` 的帧。
+- 补发只发缓冲区内仍存在的帧；超出缓冲区时下发 `resync_required`（**新增事件，需确认**），前端据此整会话重拉历史。
+- 补发与实时推送不得重复：同一 `seq` 至多投递一次（服务端保证，前端以 `seq` 去重）。
+
+## 6. 审批状态机
+
+```
+                 ┌──────────── allow / allowAlways / deny ────────────► answered
+pending ─────────┤
+                 ├──────────── 超时（默认 120s，待定）──────────────► expired
+                 └──────────── 生成被中断 / 会话关闭 ──────────────► cancelled
+```
+
+- 只有 `pending` 可答复；对 `answered/expired/cancelled` 的答复返回 `409`。
+- `GET /approvals` 返回该会话全部未决项，用于刷新/重连后恢复。
+- 答复幂等：同一 `id` 重复提交返回首次结果，不二次执行。
+
+## 7. 错误码（REST）
+
+| HTTP | code | 场景 |
+|---|---|---|
+| 400 | `bad_request` | 帧结构不合法 |
+| 401 | `unauthorized` | token 缺失/失效 |
+| 404 | `not_found` | 会话或审批 id 不存在 |
+| 409 | `already_settled` | 审批已答复/已过期 |
+| 429 | `too_many` | 上行过频 |
+| 500 | `internal` | 未分类 |
+
+## 8. 兼容规则
+
+1. `type` 只增不改；语义变更必须新类型（如 `tool_result_v2`）并双发一个版本周期。
+2. `data` 只加字段，不删不改类型；前端必须容忍未知字段。
+3. 未知 `type` 前端静默忽略并计数（便于发现协议漂移），不弹错。
+4. 每个事件类型在 `schema/` 有对应 JSON Schema；快照测试锁住"字段集合 + 必填性"。
+
+## 9. 待定项（审批时逐条确认）
+
+- [ ] 缓冲容量 N 与是否需要落盘（决定"刷新后能否恢复正在跑的任务"）
+- [ ] 审批超时时长，以及超时后 Agent 侧的行为（拒绝？重问？）
+- [ ] `usage` 与 `context_usage` 是否合并为一个类型
+- [ ] `resync_required` 是否引入
+- [ ] 追问是否允许部分回答
+- [ ] `file_change` 的 `before/after` 是全量内容还是补丁（影响大文件与带宽）
+- [ ] 是否需要 `session_list` / `session_history` 的 REST 端点（F1 依赖）
+
+## 附录：Java 侧对照（非规范，仅供实现参考）
+
+| 契约 type | 现有 AgentEvent record |
+|---|---|
+| `stream_text` | `StreamText(text)` |
+| `thinking_text` | `ThinkingText(text)` |
+| （无下行） | `ThinkingComplete(thinking, signature)` |
+| `tool_use` | `ToolUseEvent(toolId, toolName, args)` |
+| `tool_result` | `ToolResultEvent(toolId, toolName, output, isError, elapsed)` |
+| `turn_complete` | `TurnComplete(turn)` |
+| `loop_complete` | `LoopComplete(totalTurns)` |
+| `usage` | `UsageEvent(inputTokens, outputTokens)` |
+| `error` | `ErrorEvent(message)` |
+| `compact` | `CompactEvent(message)` |
+| `retry` | `RetryEvent(reason, waitMs)` |
+| `permission_request` | `PermissionRequestEvent(..., CompletableFuture<PermissionReply>)` |
+| `ask_user` | `AskUserRequestEvent(questions, CompletableFuture<Map<String,String>>)` |
+
+缺口：`seq`/`sessionId`/`ts` 需在桥接层注入；`tool_output_chunk`、`file_change`、审批超时与查询均**尚不存在**，属阶段 0 的实现范围。
