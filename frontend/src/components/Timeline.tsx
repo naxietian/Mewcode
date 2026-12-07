@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react';
+import { Box, Paper, ScrollArea, Stack, Text } from '@mantine/core';
+import type { Block } from '../stores/reduce';
+import { Markdown } from './Markdown';
+import { ToolCard } from './ToolCard';
+
+/** 时间线：块按到达顺序渲染；思考块默认折叠；滚动自动跟随到底部。 */
+export function Timeline({ blocks }: { blocks: Block[] }) {
+  const viewport = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = viewport.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [blocks.length]);
+
+  if (blocks.length === 0) {
+    return (
+      <Box h="100%" style={{ display: 'grid', placeItems: 'center' }}>
+        <Text c="dimmed" size="sm">
+          还没有消息，发一句话开始
+        </Text>
+      </Box>
+    );
+  }
+
+  return (
+    <ScrollArea h="100%" viewportRef={viewport} type="auto">
+      <Stack gap="sm" p="xs">
+        {blocks.map((b) => (
+          <BlockView key={b.id} block={b} />
+        ))}
+      </Stack>
+    </ScrollArea>
+  );
+}
+
+function BlockView({ block }: { block: Block }) {
+  switch (block.kind) {
+    case 'user':
+      return (
+        <Box style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <Paper bg="var(--mantine-color-mew-9)" p="xs" radius="md" maw="80%">
+            <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+              {block.text}
+            </Text>
+          </Paper>
+        </Box>
+      );
+    case 'assistant':
+      return (
+        <Box maw="100%">
+          <Markdown text={block.text ?? ''} />
+        </Box>
+      );
+    case 'thinking':
+      return <ThinkingBlock text={block.text ?? ''} />;
+    case 'tool':
+      return <ToolCard block={block} />;
+    case 'error':
+      return (
+        <Paper withBorder p="xs" radius="sm" style={{ borderColor: 'var(--mantine-color-red-7)' }}>
+          <Text size="sm" c="red.4" style={{ whiteSpace: 'pre-wrap' }}>
+            {block.text}
+          </Text>
+        </Paper>
+      );
+    case 'compact':
+      return (
+        <Text size="xs" c="dimmed" ta="center">
+          {block.text}
+        </Text>
+      );
+    case 'retry':
+      return (
+        <Text size="xs" c="yellow.5" ta="center">
+          {block.retry?.reason || '重试'}（{block.retry?.waitMs ?? 0}ms 后）
+        </Text>
+      );
+    case 'system':
+      return (
+        <Text size="xs" c="dimmed">
+          {block.text}
+        </Text>
+      );
+    default:
+      return null;
+  }
+}
+
+function ThinkingBlock({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Box>
+      <Text
+        size="xs"
+        c="dimmed"
+        role="button"
+        aria-expanded={open}
+        style={{ cursor: 'pointer', userSelect: 'none' }}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>思考</span> {open ? '▾' : '▸'}
+      </Text>
+      {open && (
+        <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap', borderLeft: '2px solid var(--mantine-color-dark-4)', paddingLeft: 8 }}>
+          {text}
+        </Text>
+      )}
+    </Box>
+  );
+}

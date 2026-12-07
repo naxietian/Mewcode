@@ -2,28 +2,29 @@
 
 > 配套 [plan-m1-frontend.md](plan-m1-frontend.md)。只勾这张表，细节回查 plan。
 > 规则：一个任务 = 一次提交（git 已初始化，基线提交 `3a871a8`）；验证没过不许勾。
+> 编号在 2026-12-07 执行时微调过一次：连接层（SSE+WS+重连）从原 Task 12 提前为 Task 6，后续顺延。
 
 | # | 任务 | 文件（建/改） | 验证 | 状态 |
 |---|---|---|---|---|
-| 1 | 脚手架与主题 | `frontend/package.json`、`vite.config.ts`、`tsconfig.json`、`index.html`、`src/main.tsx`、`src/theme.ts` | `npm run build` | ☐ |
-| 2 | 协议类型 + API 客户端 | `src/types/protocol.ts`、`src/lib/api.ts` | `npm test -- api` | ☐ |
-| 3 | SSE 解析器 | `src/lib/sse.ts` | `npm test -- sse` | ☐ |
-| 4 | seq 去重/缺口/Last-Event-ID | `src/lib/seq.ts` | `npm test -- seq` | ☐ |
-| 5 | session/stream store（块归并） | `src/stores/session.ts`、`src/stores/stream.ts` | `npm test -- stream` | ☐ |
-| 6 | Shell + 侧栏 + 状态栏 + 横幅 | `src/components/Shell.tsx`、`SessionSidebar.tsx`、`StatusBar.tsx`、`Banner.tsx` | `npm test -- shell` | ☐ |
-| 7 | 时间线基础渲染 | `src/components/Timeline.tsx`、`UserMessage.tsx`、`AssistantMessage.tsx`、`ThinkingBlock.tsx`、`ErrorCard.tsx`、`CompactCard.tsx`、`RetryBadge.tsx` | `npm test -- timeline` | ☐ |
-| 8 | ToolCard（schema 驱动 + file_change） | `src/components/ToolCard.tsx` | `npm test -- toolcard` | ☐ |
-| 9 | DiffView（CodeMirror merge） | `src/components/DiffView.tsx` | `npm test -- diffview` | ☐ |
-| 10 | 审批卡（权限/问题两型） | `src/components/ApprovalCard.tsx`、`QuestionCard.tsx`、`src/stores/approval.ts` | `npm test -- approval` | ☐ |
-| 11 | Composer + 命令提示 | `src/components/Composer.tsx`、`CommandHint.tsx`、`src/stores/ui.ts` | `npm test -- composer` | ☐ |
-| 12 | 断线重连 + 重放 + 顶部横幅 | `src/lib/reconnect.ts`、`src/stores/stream.ts` | `npm test -- reconnect` | ☐ |
+| 1 | 脚手架与主题 | `frontend/package.json`、`vite.config.ts`、`tsconfig.json`、`index.html`、`src/main.tsx`、`src/theme.ts` | `npx tsc --noEmit` + `npx vitest run` | ✅（9fe9b86） |
+| 2 | 协议类型 + API 客户端 | `src/types/protocol.ts`、`src/lib/api.ts` | api 5/5 | ✅（e890fc7） |
+| 3 | SSE 解析器 | `src/lib/sse.ts` | sse 8/8 | ✅（07565c8） |
+| 4 | seq 去重/缺口/Last-Event-ID | `src/lib/seq.ts` | seq 5/5 | ✅（0c5240c） |
+| 5 | session/stream store（块归并） | `src/stores/session.ts`、`src/stores/stream.ts`、`src/stores/reduce.ts` | reduce 7/7 + store 3/3 | ✅（dd931b0） |
+| 6 | 连接层（SSE+WS+退避重连+缺口重放） | `src/lib/connection.ts` | connection 6/6 | ✅（9a385b8） |
+| 7 | Shell + 侧栏 + 状态徽章 | `src/components/Shell.tsx` | Shell 4/4 | ✅（6885c58） |
+| 8 | 时间线基础渲染 | `src/components/Timeline.tsx`、`UserMessage.tsx`、`AssistantMessage.tsx`、`ThinkingBlock.tsx`、`ErrorCard.tsx`、`CompactCard.tsx`、`RetryBadge.tsx` | `npm test -- timeline` | ☐ |
+| 9 | ToolCard（schema 驱动 + file_change） | `src/components/ToolCard.tsx` | `npm test -- toolcard` | ☐ |
+| 10 | DiffView（CodeMirror merge） | `src/components/DiffView.tsx` | `npm test -- diffview` | ☐ |
+| 11 | 审批卡（权限/问题两型） | `src/components/ApprovalCard.tsx`、`QuestionCard.tsx`、`src/stores/approval.ts` | `npm test -- approval` | ☐ |
+| 12 | Composer + 命令提示 | `src/components/Composer.tsx`、`CommandHint.tsx`、`src/stores/ui.ts` | `npm test -- composer` | ☐ |
 | 13 | 构建产物与 Java 托管交接 | `frontend/dist`、`vite.config.ts`（`base:'/'`）、临时 `RemoteServer` 静态目录开关 | `npm run build` + 浏览器打开 | ☐ |
 | 14 | AC1–AC9 手工验收 | `scripts/accept-m1.ps1`、`docs/03-frontend/checklist-v1.md` | 脚本 5 项 + 手工清单 | ☐ |
 
 ## 每任务固定动作
 
 1. 写失败测试 → 跑（红）→ 实现 → 跑（绿）
-2. `npm test`（全量）+ `npm run build`（防类型回归）
+2. `npm test`（全量）+ `npx tsc --noEmit`（防类型回归）
 3. 提交 `feat(web): <任务名>`
 4. 勾本表 + 更新 `00-progress.md`
 
