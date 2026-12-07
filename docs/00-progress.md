@@ -19,8 +19,8 @@
 
 ## 当前阶段
 
-阶段 0（协议先行）**已执行完成**（2026-12-07）：10 个任务全部落地，`./gradlew test` 全量绿，
-`scripts/accept-m0.ps1` 5/5 通过。等用户决定两件事：①是否 `git init`（补回"每任务一次提交"）②是否开工阶段 1。
+阶段 1（浏览器闭环）**计划已写、等待用户审批**（`plan-m1-frontend.md` + `tasks-m1.md`）。
+git 已初始化：`git init` + 基线提交 `3a871a8`（已把 `gradle/wrapper/caches/` 排除出仓库），工作区干净。
 
 ## 已冻结的决策（改动须写 ADR，不得直接改）
 
@@ -48,9 +48,10 @@
 
 ## 下一步（按序）
 
-1. 用户决定：是否 `git init` 恢复"每任务一次提交"；是否立刻开工阶段 1
-2. 阶段 1 前端闭环：先写 `docs/03-frontend/plan-m1-frontend.md` + `tasks-m1.md`（按 spec F1–F18 / AC1–AC9 拆），**待用户审批**再动手
-3. 阶段 1 执行建议切 subagent-driven-development（组件多、彼此独立）；每个组件仍走"失败测试 → 实现 → 绿"
+1. 用户审批阶段 1 计划（`99-approval-snapshot.md` 是摘要）→ 回 `计划过` 即开工
+2. 按 `tasks-m1.md` Task 1 → 14 执行；每任务一次提交、勾表
+3. 建议 Task 1–5 由我自己写（地基，顺序性强）；Task 6–11 可切 subagent-driven-development
+4. 阶段 1 收尾：`accept-m1.ps1` + AC1–AC9 手工清单 → `checklist-v1.md`
 
 ## 未决问题（下次必须先问）
 
