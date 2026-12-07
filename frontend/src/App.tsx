@@ -1,15 +1,13 @@
-import { Container, Stack, Text, Title } from '@mantine/core';
+import { MantineProvider } from '@mantine/core';
+import { Shell } from './components/Shell';
+import { theme } from './theme';
 
-/** 阶段 1 的壳：Task 6 之前先给一个能构建、能打开的占位页。 */
-export function App() {
+export default function App() {
   return (
-    <Container size="md" py="xl">
-      <Stack gap="xs">
-        <Title order={1}>mewcode</Title>
-        <Text c="dimmed" size="sm">
-          Web 前端正在搭建（阶段 1）。
-        </Text>
-      </Stack>
-    </Container>
+    <MantineProvider theme={theme} defaultColorScheme="dark">
+      <Shell link="offline">
+        <div />
+      </Shell>
+    </MantineProvider>
   );
 }
