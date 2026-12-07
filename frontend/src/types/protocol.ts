@@ -88,15 +88,11 @@ export interface PermissionRequestPayload {
   description: string;
 }
 
-export interface QuestionOption {
-  label: string;
-  description?: string;
-}
-
 export interface Question {
   question: string;
   header?: string;
-  options?: QuestionOption[];
+  /** 与后端 AskUserRequestEvent.Question.options（字符串列表）一致 */
+  options?: string[];
   multiSelect?: boolean;
 }
 

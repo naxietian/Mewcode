@@ -33,6 +33,7 @@ export interface Block {
   isError?: boolean;
   elapsed?: number;
   permission?: { id: string; toolName: string; description: string };
+  askId?: string;
   questions?: Question[];
   retry?: { reason: string; waitMs: number };
   fileChange?: FileChangePayload;
@@ -127,6 +128,7 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
     case 'ask_user':
       return push(state, {
         kind: 'question',
+        askId: String(d.id ?? ''),
         questions: Array.isArray(d.questions) ? (d.questions as Question[]) : [],
       });
     case 'error':

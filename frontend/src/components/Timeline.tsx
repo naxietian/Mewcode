@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Paper, ScrollArea, Stack, Text } from '@mantine/core';
 import type { Block } from '../stores/reduce';
+import type { Decision } from '../lib/approval';
 import { Markdown } from './Markdown';
 import { ToolCard } from './ToolCard';
+import { ApprovalCard } from './ApprovalCard';
+import { QuestionCard, type Answer } from './QuestionCard';
+
+export interface TimelineProps {
+  blocks: Block[];
+  decisions?: Record<string, Decision>;
+  onDecide?: (id: string, decision: Decision) => void;
+  onAnswer?: (id: string, answers: Answer[]) => void;
+}
 
 /** 时间线：块按到达顺序渲染；思考块默认折叠；滚动自动跟随到底部。 */
-export function Timeline({ blocks }: { blocks: Block[] }) {
+export function Timeline({ blocks, decisions = {}, onDecide = () => undefined, onAnswer = () => undefined }: TimelineProps) {
   const viewport = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -27,14 +37,20 @@ export function Timeline({ blocks }: { blocks: Block[] }) {
     <ScrollArea h="100%" viewportRef={viewport} type="auto">
       <Stack gap="sm" p="xs">
         {blocks.map((b) => (
-          <BlockView key={b.id} block={b} />
+          <BlockView key={b.id} block={b} decisions={decisions} onDecide={onDecide} onAnswer={onAnswer} />
         ))}
       </Stack>
     </ScrollArea>
   );
 }
 
-function BlockView({ block }: { block: Block }) {
+function BlockView(props: {
+  block: Block;
+  decisions: Record<string, Decision>;
+  onDecide: (id: string, decision: Decision) => void;
+  onAnswer: (id: string, answers: Answer[]) => void;
+}) {
+  const { block } = props;
   switch (block.kind) {
     case 'user':
       return (
@@ -56,6 +72,23 @@ function BlockView({ block }: { block: Block }) {
       return <ThinkingBlock text={block.text ?? ''} />;
     case 'tool':
       return <ToolCard block={block} />;
+    case 'permission':
+      return block.permission ? (
+        <ApprovalCard
+          permission={block.permission}
+          decision={props.decisions[block.permission.id]}
+          onDecide={props.onDecide}
+        />
+      ) : null;
+    case 'question':
+      return (
+        <QuestionCard
+          id={block.askId ?? ''}
+          questions={block.questions ?? []}
+          settled={block.askId ? props.decisions[block.askId] !== undefined : false}
+          onAnswer={props.onAnswer}
+        />
+      );
     case 'error':
       return (
         <Paper withBorder p="xs" radius="sm" style={{ borderColor: 'var(--mantine-color-red-7)' }}>
