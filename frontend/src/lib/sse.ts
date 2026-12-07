@@ -1,0 +1,96 @@
+/**
+ * 极简 SSE 客户端（spec 决策：手写 fetch 解析，不用 EventSource）。
+ * 原因：EventSource 不能带 Authorization 头，重连与 Last-Event-ID 也要自己控。
+ * 只处理协议用到的三种字段：id / event / data；注释行（心跳）丢弃。
+ */
+export interface SseMessage {
+  id?: string;
+  event?: string;
+  data: string;
+}
+
+export interface SseConnectOptions {
+  url: string;
+  token: string;
+  lastEventId?: string;
+  signal?: AbortSignal;
+  onMessage: (msg: SseMessage) => void;
+}
+
+export function parseSseChunk(buffer: string): { messages: SseMessage[]; rest: string } {
+  const messages: SseMessage[] = [];
+  let rest = buffer;
+
+  for (;;) {
+    const match = /\r?\n\r?\n/.exec(rest);
+    if (!match) break;
+    const body = rest.slice(0, match.index);
+    rest = rest.slice(match.index + match[0].length);
+    const message = parseFrame(body);
+    if (message) messages.push(message);
+  }
+
+  return { messages, rest };
+}
+
+function parseFrame(body: string): SseMessage | null {
+  let id: string | undefined;
+  let event: string | undefined;
+  const dataLines: string[] = [];
+
+  for (const line of body.split(/\r?\n/)) {
+    if (line === '' || line.startsWith(':')) continue; // 注释/空行：心跳
+    const colon = line.indexOf(':');
+    const field = colon === -1 ? line : line.slice(0, colon);
+    const value = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '');
+
+    if (field === 'id') id = value;
+    else if (field === 'event') event = value;
+    else if (field === 'data') dataLines.push(value);
+  }
+
+  if (!id && !event && dataLines.length === 0) return null;
+  return { id, event, data: dataLines.join('\n') };
+}
+
+/** 读到流结束（或 abort）为止；非 2xx 抛错。 */
+export async function connectSse(opts: SseConnectOptions): Promise<void> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${opts.token}`,
+    Accept: 'text/event-stream',
+  };
+  if (opts.lastEventId) headers['Last-Event-ID'] = opts.lastEventId;
+
+  let res: Response;
+  try {
+    res = await fetch(opts.url, { headers, signal: opts.signal });
+  } catch (e) {
+    if (isAbort(e)) return;
+    throw e;
+  }
+
+  if (!res.ok) throw new Error(`SSE 连接失败：HTTP ${res.status}`);
+  if (opts.signal?.aborted) return;
+  if (!res.body) return;
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const { messages, rest } = parseSseChunk(buffer);
+      buffer = rest;
+      for (const m of messages) opts.onMessage(m);
+    }
+  } catch (e) {
+    if (!isAbort(e)) throw e;
+  }
+}
+
+function isAbort(e: unknown): boolean {
+  return e instanceof DOMException && e.name === 'AbortError';
+}
