@@ -70,6 +70,11 @@ public final class SseHub {
         return seqs.latest();
     }
 
+    /** 缓冲内全部帧，升序；用于刷新后的历史回放（{@code GET /sessions/{id}/messages}）。 */
+    public java.util.List<EventEnvelope> buffered() {
+        return buffer.since(0);
+    }
+
     public String sessionId() {
         return sessionId;
     }

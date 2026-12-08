@@ -5,8 +5,10 @@
 
 ## 自动部分（`pwsh scripts/accept-m1.ps1`）
 
-> 2026-12-08 实跑：6/6 通过（前端 66 passed、1000 块渲染 810ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对）。
-> 修复记录：首次跑时步骤 5 的"缺口"检查失败——客户端 `Last-Event-ID` 领先服务端时 `EventRingBuffer.covers()` 仍返回 true，漏发 `resync_required`；已改为"领先即不可补发、空缓冲只认 0"，并补测试 `covers(6)/covers(7)==false`、`clientAheadOfServerAsksResync`。
+> 2026-12-08 实跑：**7/7 通过**（前端 69 passed、1000 块渲染 895ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放有 seq）。
+> 修复记录：
+> 1. 首次跑时步骤 5 的"缺口"检查失败——客户端 `Last-Event-ID` 领先服务端时 `EventRingBuffer.covers()` 仍返回 true，漏发 `resync_required`；已改为"领先即不可补发、空缓冲只认 0"，并补测试。
+> 2. 用户手工 AC1 首跑时"一直重连"：启动日志只有裸地址，用户把令牌粘进 URL 路径 → 前端读不到 `?token=`，回退旧 `localStorage` 令牌 → 全部 401。已改为打印含 `?token=` 的完整地址、401 显示"令牌无效"页、新增历史回放步骤 7。
 
 | # | 检查 | 覆盖 |
 |---|---|---|
@@ -16,12 +18,15 @@
 | 4 | jar 内含 `web/` 且能起服务 | 交付形态 |
 | 5 | `/`、`/assets/*`、`/healthz`、401/200、`Last-Event-ID` 补发与缺口 | AC9 鉴权面 + AC7 的 seq 契约 |
 | 6 | `POST /messages` → SSE 有下行帧 | 端到端链路 |
+| 7 | `GET /sessions/{id}/messages` 有 seq 且事件齐 | AC1 刷新恢复的数据面 |
 
 ## 手工部分（约 15 分钟）
 
 ### AC1 刷新不丢 + 会话隔离
 
-1. 起服务：`java -jar build/libs/mewcode.jar --remote`，用日志里的地址打开。
+> 2026-12-08 修复：启动时先 `GET /sessions/{id}/messages` 回放本进程缓冲，再按 `seq` 接 SSE，F5 后重建时间线。若"一直重连"，先看顶栏是否显示"令牌无效"——那是旧标签页缓存的过期令牌，用启动日志里**含 `?token=` 的完整地址**重开。
+
+1. 起服务：`java -jar build/libs/mewcode.jar --remote`，**复制日志里 `Remote UI: http://127.0.0.1:.../?token=...` 整行**打开。
 2. 发一句会执行工具的话（例如「列出当前目录」），等回答出现。
 3. **F5 刷新** → 已完成的消息仍在（流式中的内容可丢，允许）。
 4. 切到另一个会话再切回，B 会话不出现 A 的增量。

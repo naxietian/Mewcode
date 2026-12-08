@@ -13,6 +13,13 @@ export class ApiError extends Error {
 
 export type SettleResult = { ok: true } | { ok: false; reason: 'already_settled' | 'unknown' };
 
+/** 历史回放：seq 是服务端当前最新序号，events 已按 seq 升序。 */
+export interface HistoryResponse {
+  sessionId: string;
+  seq: number;
+  events: Envelope[];
+}
+
 export interface ApiClient {
   healthz(): Promise<HealthzResponse>;
   listSessions(): Promise<SessionInfo[]>;
@@ -20,6 +27,7 @@ export interface ApiClient {
   sendMessage(content: string): Promise<void>;
   settleApproval(id: string, response: string, feedback?: string): Promise<SettleResult>;
   listMessages(): Promise<Envelope[]>;
+  history(sessionId: string): Promise<HistoryResponse>;
 }
 
 export function createApi(token: string, baseUrl = ''): ApiClient {
@@ -80,5 +88,8 @@ export function createApi(token: string, baseUrl = ''): ApiClient {
     },
 
     listMessages: () => request<Envelope[]>('/messages'),
+
+    history: (sessionId: string) =>
+      request<HistoryResponse>(`/sessions/${encodeURIComponent(sessionId)}/messages`),
   };
 }

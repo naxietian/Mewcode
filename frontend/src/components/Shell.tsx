@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { useSessionStore } from '../stores/session';
 import { useStreamStore } from '../stores/stream';
 
-export type LinkState = 'online' | 'reconnecting' | 'offline';
+export type LinkState = 'online' | 'reconnecting' | 'offline' | 'unauthorized';
 
 export function statusLabel(state: LinkState): string {
   switch (state) {
@@ -15,6 +15,8 @@ export function statusLabel(state: LinkState): string {
       return '已连接';
     case 'reconnecting':
       return '重连中…';
+    case 'unauthorized':
+      return '令牌无效';
     default:
       return '未连接';
   }

@@ -25,6 +25,11 @@ export class SeqTracker {
     return this.contig > 0 ? this.contig : null;
   }
 
+  /** 从服务端历史（{@code GET /sessions/{id}/messages}）恢复游标。 */
+  seed(lastId: number): void {
+    this.contig = Math.max(0, lastId);
+  }
+
   reset(): void {
     this.contig = 0;
   }

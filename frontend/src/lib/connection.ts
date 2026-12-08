@@ -4,9 +4,9 @@
  */
 import type { Envelope } from '../types/protocol';
 import { SeqTracker } from './seq';
-import { connectSse as defaultConnectSse, type SseMessage } from './sse';
+import { SseHttpError, connectSse as defaultConnectSse, type SseMessage } from './sse';
 
-export type ConnStatus = 'connecting' | 'open' | 'closed';
+export type ConnStatus = 'connecting' | 'open' | 'closed' | 'unauthorized';
 
 export interface WsLike {
   send: (data: string) => void;
@@ -66,9 +66,10 @@ export class Connection {
     return this.seq.lastEventId;
   }
 
-  start(): void {
+  start(initialLastEventId?: number): void {
     if (!this.stopped) return;
     this.stopped = false;
+    if (initialLastEventId) this.seq.seed(initialLastEventId);
     this.stopCtrl = new AbortController();
     this.openWs();
     void this.sseLoop(this.stopCtrl.signal);
@@ -90,7 +91,8 @@ export class Connection {
   }
 
   private openWs(): void {
-    const wsUrl = `${this.opts.baseUrl.replace(/^http/, 'ws')}/ws`;
+    // 浏览器 WebSocket 不能带 Authorization 头：令牌走 query（服务端只认回环）
+    const wsUrl = `${this.opts.baseUrl.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(this.opts.token)}`;
     this.ws = this.opts.openWs(wsUrl);
   }
 
@@ -124,8 +126,14 @@ export class Connection {
           signal,
           onMessage: (m) => this.handleMessage(m),
         });
-      } catch {
-        // 非 2xx/网络错误：走退避
+      } catch (e) {
+        // 401 是令牌问题：重试多少次都不会好，直接停下来让 App 提示重新打开
+        if (e instanceof SseHttpError && e.status === 401) {
+          this.opts.onStatus?.('unauthorized');
+          this.stopped = true;
+          break;
+        }
+        // 其余（网络错误/5xx）走退避
       }
       if (this.stopped) break;
 

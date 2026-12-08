@@ -48,6 +48,7 @@ import io.javalin.http.staticfiles.Location;
 import io.javalin.websocket.WsContext;
 
 import com.mewcode.remote.protocol.ApprovalRegistry;
+import com.mewcode.remote.protocol.EventCodec;
 import com.mewcode.remote.protocol.JavalinSseSink;
 import com.mewcode.remote.protocol.ServletSseSink;
 import com.mewcode.remote.protocol.ServerToken;
@@ -200,6 +201,20 @@ public class RemoteServer {
                 .get("/sessions", ctx -> ctx.json(List.of(Map.of(
                         "sessionId", sessionId,
                         "cwd", System.getProperty("user.dir")))))
+                // 刷新/重开页面时恢复可见历史：返回本进程环形缓冲内的全部帧（含 seq）
+                .get("/sessions/{id}/messages", ctx -> {
+                    if (!sessionId.equals(ctx.pathParam("id"))) {
+                        ctx.status(404).json(Map.of("error", "unknown_session"));
+                        return;
+                    }
+                    List<Map<String, Object>> frames = hub.buffered().stream()
+                            .map(EventCodec::frame)
+                            .toList();
+                    ctx.json(Map.of(
+                            "sessionId", sessionId,
+                            "seq", hub.latestSeq(),
+                            "events", frames));
+                })
                 .get("/approvals", ctx -> ctx.json(Map.of("pending", approvals.pendingIds())))
                 // 上行指令走 REST（SSE 是单向的，WebSocket 只留兼容的实时指令通道）
                 .post("/messages", ctx -> {
@@ -225,11 +240,20 @@ public class RemoteServer {
                     }
                     ctx.json(Map.of("ok", true));
                 })
-                .ws("/ws", ws -> ws.onMessage(ctx -> handleWsMessage(ctx, ctx.message())))
+                .ws("/ws", ws -> {
+                    // 浏览器 WebSocket 不能带 Authorization 头：令牌走 query（仅回环监听）
+                    ws.onConnect(ctx -> {
+                        if (!serverToken.matches(ctx.queryParam("token"))) {
+                            ctx.closeSession(1008, "unauthorized");
+                        }
+                    });
+                    ws.onMessage(ctx -> handleWsMessage(ctx, ctx.message()));
+                })
                 // 只监听回环地址：这是"没有第二台机器能连"这一前提的根
                 .start("127.0.0.1", port);
 
-        System.out.printf("%n  Remote UI: http://127.0.0.1:%d%n", port);
+        // 带令牌的完整地址：复制到浏览器即可，避免把令牌粘进路径导致 401 重连
+        System.out.printf("%n  Remote UI: http://127.0.0.1:%d/?token=%s%n", port, serverToken.value());
         System.out.printf("  Access token (Authorization: Bearer ...): %s%n%n", serverToken.value());
 
         // 阻塞主线程，让服务器持续运行

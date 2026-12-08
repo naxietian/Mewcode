@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Connection } from './connection';
+import { SseHttpError } from './sse';
 import type { Envelope } from '../types/protocol';
 
 function env(seq: number, type: Envelope['type'] = 'stream_text'): Envelope {
@@ -116,5 +117,38 @@ describe('Connection（SSE 下行 + WS 上行）', () => {
     const before = h.calls.length;
     await flush();
     expect(h.calls.length).toBe(before);
+  });
+
+  it('start(lastSeq) 让第一次 SSE 带上 Last-Event-ID', async () => {
+    const h = makeHarness();
+    h.conn.start(41);
+    await flush();
+    expect(h.calls[0]!.lastEventId).toBe('41');
+    h.calls[0]!.push(env(42));
+    await flush();
+    expect(h.events.map((e) => e.seq)).toEqual([42]);
+    h.conn.stop();
+  });
+
+  it('401 停止重试并上报 unauthorized', async () => {
+    const statuses: string[] = [];
+    let attempts = 0;
+    const conn = new Connection({
+      token: 'tok',
+      onEvent: () => undefined,
+      onStatus: (s) => statuses.push(s),
+      connectSse: async () => {
+        attempts += 1;
+        throw new SseHttpError(401);
+      },
+      openWs: () => ({ send: () => undefined, close: () => undefined }),
+      sleep: () => Promise.resolve(),
+    });
+    conn.start();
+    await flush();
+    await flush();
+    expect(statuses).toContain('unauthorized');
+    expect(attempts).toBe(1);
+    conn.stop();
   });
 });

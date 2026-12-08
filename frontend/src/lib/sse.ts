@@ -9,6 +9,14 @@ export interface SseMessage {
   data: string;
 }
 
+/** 非 2xx：调用方据此区分 401（令牌问题，不该无限重试）与普通断线。 */
+export class SseHttpError extends Error {
+  constructor(public readonly status: number) {
+    super(`SSE 连接失败：HTTP ${status}`);
+    this.name = 'SseHttpError';
+  }
+}
+
 export interface SseConnectOptions {
   url: string;
   token: string;
@@ -69,7 +77,7 @@ export async function connectSse(opts: SseConnectOptions): Promise<void> {
     throw e;
   }
 
-  if (!res.ok) throw new Error(`SSE 连接失败：HTTP ${res.status}`);
+  if (!res.ok) throw new SseHttpError(res.status);
   if (opts.signal?.aborted) return;
   if (!res.body) return;
 

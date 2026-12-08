@@ -22,7 +22,7 @@ function Step($name, [scriptblock]$check) {
 }
 
 try {
-    Step "1/6 前端：单元测试 + 类型检查 + 生产构建" {
+    Step "1/7 前端：单元测试 + 类型检查 + 生产构建" {
         Push-Location frontend
         $out = (npx vitest run 2>&1 | Out-String)
         if ($LASTEXITCODE -ne 0) { Pop-Location; $script:fail++; return "FAIL: vitest`n$out" }
@@ -35,7 +35,7 @@ try {
         return "ok"
     }
 
-    Step "2/6 1000 块渲染烟测（N3 近似，真帧率看 checklist AC8）" {
+    Step "2/7 1000 块渲染烟测（N3 近似，真帧率看 checklist AC8）" {
         Push-Location frontend
         $out = (npx vitest run src/perf 2>&1 | Out-String)
         Pop-Location
@@ -43,13 +43,13 @@ try {
         return (($out -split "`n") | Where-Object { $_ -match '\[perf\]' } | Select-Object -First 1).Trim()
     }
 
-    Step "3/6 后端全量测试" {
+    Step "3/7 后端全量测试" {
         $out = (.\gradlew.bat test --console=plain -q 2>&1 | Out-String)
         if ($LASTEXITCODE -ne 0) { $script:fail++; return "FAIL`n$out" }
         return "ok"
     }
 
-    Step "4/6 打包产物包含 web/ 与 SPA 入口" {
+    Step "4/7 打包产物包含 web/ 与 SPA 入口" {
         $out = (.\gradlew.bat shadowJar --console=plain -q 2>&1 | Out-String)
         if ($LASTEXITCODE -ne 0) { $script:fail++; return "FAIL: shadowJar`n$out" }
         $entries = (& jar tf build\libs\mewcode.jar | Out-String)
@@ -58,7 +58,7 @@ try {
         return "ok"
     }
 
-    Step "5/6 起服务：静态页 + 鉴权 + SSE 补发/缺口" {
+    Step "5/7 起服务：静态页 + 鉴权 + SSE 补发/缺口" {
         $log = Join-Path $env:TEMP 'mew-accept-m1.log'
         Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
         $script:proc = Start-Process -FilePath java -ArgumentList '-jar', 'build\libs\mewcode.jar', "--remote=:$port" `
@@ -101,7 +101,7 @@ try {
         return "ok"
     }
 
-    Step "6/6 上行链路：POST /messages 后 SSE 有下行帧" {
+    Step "6/7 上行链路：POST /messages 后 SSE 有下行帧" {
         $auth = @{ Authorization = "Bearer $script:token" }
         $body = @{ content = '你好' } | ConvertTo-Json -Compress
         $r = Invoke-WebRequest "$base/messages" -Method Post -Headers $auth -ContentType 'application/json' -Body $body -SkipHttpErrorCheck
@@ -110,6 +110,17 @@ try {
         $types = [regex]::Matches($frames, '"type":"([a-z_]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
         if (-not $types) { $script:fail++; return "FAIL: 无下行帧`n$frames" }
         return "frames: $($types -join ', ')"
+    }
+
+    Step "7/7 历史回放：刷新后能按 seq 重建时间线" {
+        $auth = @{ Authorization = "Bearer $script:token" }
+        $sid = ((Invoke-WebRequest "$base/sessions" -Headers $auth).Content | ConvertFrom-Json)[0].sessionId
+        $h = (Invoke-WebRequest "$base/sessions/$sid/messages" -Headers $auth).Content | ConvertFrom-Json
+        if ($h.seq -lt 1) { $script:fail++; return "FAIL: 历史 seq=$($h.seq)" }
+        if ($h.events.Count -lt 1) { $script:fail++; return "FAIL: 历史无事件" }
+        $seqs = $h.events | ForEach-Object { $_.seq }
+        if (($seqs | Measure-Object -Maximum).Maximum -ne $h.seq) { $script:fail++; return "FAIL: 事件 seq 与 seq 字段不一致" }
+        return "session=$sid events=$($h.events.Count) latest=$($h.seq)"
     }
 }
 finally {
@@ -124,4 +135,6 @@ if ($fail -eq 0) {
     Write-Host "阶段 1 自动验收：$fail 项失败" -ForegroundColor Red
     exit 1
 }
+
+
 

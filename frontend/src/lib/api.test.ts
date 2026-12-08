@@ -61,4 +61,15 @@ describe('api 客户端', () => {
     const api = createApi('t');
     await expect(api.listApprovals()).resolves.toEqual(['perm_1', 'ask_2']);
   });
+
+  it('history 打 /sessions/{id}/messages 并带回 seq 与事件', async () => {
+    const calls = mockFetch(() =>
+      json({ sessionId: 's 1', seq: 7, events: [{ type: 'stream_text', seq: 7, sessionId: 's 1', ts: 0, data: { text: 'x' } }] }),
+    );
+    const api = createApi('t');
+    const h = await api.history('s 1');
+    expect(calls[0]?.url).toBe('/sessions/s%201/messages');
+    expect(h.seq).toBe(7);
+    expect(h.events).toHaveLength(1);
+  });
 });

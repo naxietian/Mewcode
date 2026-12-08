@@ -19,7 +19,7 @@
 | 11 | 审批卡（权限/问题两型） | `src/components/ApprovalCard.tsx`、`QuestionCard.tsx`、`src/stores/approval.ts` | `npm test -- approval` | ✅（6144f4b，与 12 同提交） |
 | 12 | Composer + 命令提示 | `src/components/Composer.tsx`、`CommandHint.tsx`、`src/stores/ui.ts` | `npm test -- composer` | ✅（6144f4b） |
 | 13 | 构建产物与 Java 托管交接 | `frontend/dist`、`vite.config.ts`（`base:'/'`）、`build.gradle.kts`（shadowJar 打 `web/`）、`RemoteServer` 静态托管 | `npm run build` + `accept-m1.ps1` 步骤 4 | ✅（b2445b6） |
-| 14 | AC1–AC9 验收 | `scripts/accept-m1.ps1`、`docs/03-frontend/checklist-v1.md` | 脚本 6 步全绿 + 手工清单待用户执行 | ✅ 自动项通过（见 checklist）；手工 AC 待填 |
+| 14 | AC1–AC9 验收 | `scripts/accept-m1.ps1`、`docs/03-frontend/checklist-v1.md` | 脚本 7 步全绿 + 手工清单待用户执行 | ✅ 自动项通过（见 checklist）；手工 AC 待填 |
 
 ## 每任务固定动作
 
