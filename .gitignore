@@ -25,3 +25,5 @@ frontend/dist/
 .superpowers/
 
 gradle/wrapper/daemon/
+
+logs/
