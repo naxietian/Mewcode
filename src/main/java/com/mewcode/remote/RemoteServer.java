@@ -206,9 +206,33 @@ public class RemoteServer {
                         Thread.currentThread().interrupt();
                     }
                 })
-                .get("/sessions", ctx -> ctx.json(List.of(Map.of(
-                        "sessionId", sessionId,
-                        "cwd", System.getProperty("user.dir")))))
+                .get("/sessions", ctx -> ctx.json(sessionList()))
+                // 新建会话：清空对话，换新的 sessionId 与事件总线（尚未落盘，发第一条消息后才有文件）
+                .post("/sessions", ctx -> {
+                    if (streaming) {
+                        ctx.status(409).json(Map.of("error", "busy"));
+                        return;
+                    }
+                    resetSession(SessionManager.newId(), null);
+                    ctx.json(Map.of("sessionId", sessionId, "seq", hub.latestSeq()));
+                })
+                // 切换/恢复历史会话：从磁盘重建对话，并把历史消息灌进新总线供前端回放
+                .post("/sessions/{id}/activate", ctx -> {
+                    if (streaming) {
+                        ctx.status(409).json(Map.of("error", "busy"));
+                        return;
+                    }
+                    String target = ctx.pathParam("id");
+                    if (!target.equals(sessionId)) {
+                        var messages = SessionManager.loadSession(System.getProperty("user.dir"), target);
+                        if (messages.isEmpty()) {
+                            ctx.status(404).json(Map.of("error", "unknown_session"));
+                            return;
+                        }
+                        switchToSession(target, messages);
+                    }
+                    ctx.json(Map.of("sessionId", sessionId, "seq", hub.latestSeq()));
+                })
                 // 刷新/重开页面时恢复可见历史：返回本进程环形缓冲内的全部帧（含 seq）
                 .get("/sessions/{id}/messages", ctx -> {
                     if (!sessionId.equals(ctx.pathParam("id"))) {
@@ -845,6 +869,10 @@ public class RemoteServer {
             }
 
             if (event == null) {
+                // 审批/追问等待期间队列本来就是空的：继续等，别把挂着审批的回合误报成超时
+                if (!approvals.pendingIds().isEmpty()) {
+                    continue;
+                }
                 broadcast(Map.of("type", "error", "data", Map.of("message", "Stream timeout")));
                 break;
             }
@@ -896,12 +924,10 @@ public class RemoteServer {
                     // 将 Question 转换为前端可解析的 JSON 结构
                     var questions = e.questions().stream().map(q -> Map.of(
                             "question", q.text() != null ? q.text() : "",
-                            "options", q.options() != null
-                                    ? q.options().stream().map(o -> Map.of(
-                                    "label", o.label() != null ? o.label() : "",
-                                    "description", o.description() != null ? o.description() : ""
-                            )).toList()
-                                    : List.of()
+                            "options", q.options() == null ? List.of()
+                                    : q.options().stream()
+                                    .map(o -> o.label() != null ? o.label() : "")
+                                    .toList()
                     )).toList();
                     broadcast(Map.of("type", "ask_user", "data", Map.of(
                             "id", id,
@@ -1018,6 +1044,62 @@ public class RemoteServer {
             ));
         }
         return list;
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // 会话管理（浏览器多会话）
+    // ────────────────────────────────────────────────────────────────────
+
+    /** 会话列表：磁盘上的历史会话 + 当前会话（新会话尚未落盘时也要出现）。 */
+    private List<Map<String, Object>> sessionList() {
+        String workDir = System.getProperty("user.dir");
+        var list = new ArrayList<Map<String, Object>>();
+        for (var s : SessionManager.listSessions(workDir)) {
+            list.add(Map.of(
+                    "sessionId", s.id(),
+                    "title", s.firstMessage() == null ? "" : s.firstMessage(),
+                    "messageCount", s.messageCount(),
+                    "updatedAt", s.modTime() == null ? 0L : s.modTime().toEpochMilli(),
+                    "current", s.id().equals(sessionId)));
+        }
+        if (list.stream().noneMatch(m -> Boolean.TRUE.equals(m.get("current")))) {
+            list.add(0, Map.of(
+                    "sessionId", sessionId,
+                    "title", "",
+                    "messageCount", 0,
+                    "updatedAt", 0L,
+                    "current", true));
+        }
+        return list;
+    }
+
+    /** 切到某个会话：重建对话、换 sessionId/文件历史/事件总线，再把历史消息灌进新总线。 */
+    private void switchToSession(String targetId, List<SessionManager.SessionMessage> messages) {
+        resetSession(targetId, SessionManager.rebuildConversation(messages));
+        for (var m : messages) {
+            String text = m.content() == null ? "" : m.content();
+            switch (m.role()) {
+                case "user" -> publish("replay_user", Map.of("text", text));
+                case "assistant" -> publish("replay_assistant", Map.of("text", text));
+                default -> { /* 工具/系统消息暂不回放 */ }
+            }
+        }
+    }
+
+    /** 重置会话相关状态；{@code conv} 为 null 表示新会话（空对话）。 */
+    private void resetSession(String id, ConversationManager conv) {
+        sessionId = id;
+        conversation = conv != null ? conv : new ConversationManager();
+        if (agent != null) agent.setSessionId(id);
+        String workDir = System.getProperty("user.dir");
+        fileHistory = new FileHistory(workDir, id);
+        for (var tool : registry.listTools()) {
+            if (tool instanceof com.mewcode.tool.impl.EditFileTool ef) ef.setFileHistory(fileHistory);
+            if (tool instanceof com.mewcode.tool.impl.WriteFileTool wf) wf.setFileHistory(fileHistory);
+        }
+        hub = new SseHub(4096, id);
+        publish("commands", buildCommandList());
+        publish("connected", Map.of("session", id, "cwd", workDir));
     }
 
     // ────────────────────────────────────────────────────────────────────

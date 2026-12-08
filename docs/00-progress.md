@@ -19,10 +19,10 @@
 
 ## 当前阶段
 
-阶段 1（浏览器闭环）**代码与自动验收已完成**（2026-12-08 20:0x），**手工 AC1–AC9 待用户执行**，见 `docs/03-frontend/checklist-v1.md`。
+阶段 1（浏览器闭环）**代码与自动验收已完成**（2026-12-08 21:15），**手工 AC1–AC9 待用户执行**，见 `docs/03-frontend/checklist-v1.md`。
 
-- 分支 `feat/m1-web`，Task 1–14 全部提交，工作区干净。
-- `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-08 20:50，最新一轮）：前端 **70** passed、1000 块渲染 811ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=25 latest=25。
+- 分支 `feat/m1-web`，Task 1–18 全部提交，工作区干净。
+- `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-08 21:15，最新一轮）：前端 **72** passed、1000 块渲染 777ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=27 latest=27。
 - 三轮修复的真问题：
   1. Javalin `SseHandler` 回调返回即关连接 → `ServletSseSink`。
   2. `EventRingBuffer.covers()` 把"客户端 seq 领先"误判为可补发 → 改为不可补发，触发 `resync_required`。
@@ -31,7 +31,11 @@
   5. **SSE 连接真的会断（关键）**：`/events` 路由返回时 Javalin 结束请求，`startAsync` 也活不下来 → 前端每秒重连、靠缓冲区重放，表现为"一直重连中 + 文本成批蹦出"。改为**路由线程守连接**（`Thread.sleep` + 15s 心跳，写失败退出）。实测 `stream_text` 逐帧到达（12 帧/200ms 级）。
   6. **状态徽章**：`Connection` 从不发 `open` → 徽章永远"重连中"。`sse.ts` 增加 `onOpen` 回调后按 `open` 显示"已连接"。
   7. **AC3 全部命令执行失败**：`BashTool` 硬编码 `bash -c`，Windows 上落到 WSL 入口（缺 `/bin/bash`）。新增 `tool/impl/ShellResolver`：优先 Git Bash、退回 `powershell.exe -NoProfile -Command`、`MEWCODE_SHELL` 可覆盖；实测 `echo mewcode-ok` 返回原文。
-- **下一步**：用户用新 jar 重跑 AC1/AC2/AC3（AC1 第 4 步"切会话"未实现，属功能缺口）→ 填 `checklist-v1.md` → 决定"多会话"是否补做 → 阶段 2（Electron 壳）规划。
+  8. **AC4 `Stream timeout`**：`consumeAgentEvents` 在审批挂起时 30 秒 poll 超时直接发 error；改为审批未决则继续等。
+  9. **AC5 黑屏根因**：`ask_user` 的 options 发的是 `{label,description}` 对象，`QuestionCard` 当字符串渲染 → React 抛 "Objects are not valid as a React child" → 白屏。后端改发 `label` 字符串，前端加 ErrorBoundary。
+- **多会话已补**：`GET/POST /sessions`、`POST /sessions/{id}/activate`，侧栏「＋ 新会话」+ 点击切换，切换时回放 user/assistant 文本（工具块暂不回放）。
+- **打包陷阱**：`shadowJar` 不依赖 `npm run build`，改前端后必须先 `npm run build` 再打包。
+- **下一步**：用户按 checklist "每项发什么话" 复测 AC1–AC9（重点 AC1 第 4 步、AC4 卡片态、AC5 重连后发消息、AC8 `?seed=1000`）→ 填结果 → 阶段 2（Electron 壳）规划。
 
 ## 已冻结的决策（改动须写 ADR，不得直接改）
 

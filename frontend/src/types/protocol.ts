@@ -121,7 +121,10 @@ export interface RetryPayload {
 
 export interface SessionInfo {
   sessionId: string;
-  cwd: string;
+  title?: string;
+  messageCount?: number;
+  updatedAt?: number;
+  current?: boolean;
 }
 
 export interface HealthzResponse {

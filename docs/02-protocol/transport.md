@@ -110,8 +110,10 @@ POST /messages
 
 ### 5.3 会话
 
-- `GET /sessions` → 列表（`id, title, updatedAt, messageCount`）。
-- `GET /sessions/{id}/messages` → 历史消息（或由 `GET /events?lastEventId=0` 重放，二选一，待定）。
+- `GET /sessions` → `{ "sessions": [ {sessionId, title, updatedAt, messageCount, current} ], "currentId": "…" }`；`current` 标记服务端当前激活的会话。
+- `GET /sessions/{id}/messages` → 本进程缓冲的历史事件（与 SSE 同结构、带 `seq`，可直接 `apply` 回放）。
+- `POST /sessions` → 新建会话 `{ "sessionId": "…", "seq": 0 }`；执行中返回 409 `busy`。
+- `POST /sessions/{id}/activate` → 切到该会话并回放历史 `{ "sessionId": "…", "seq": n }`；执行中 409 `busy`，会话不存在 404 `unknown_session`。切换后下行会先发 `commands`、`connected`，再发 `replay_user` / `replay_assistant`（v1 工具块不回放）。
 
 ### 5.4 通用
 

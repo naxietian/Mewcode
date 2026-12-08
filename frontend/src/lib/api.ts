@@ -23,6 +23,8 @@ export interface HistoryResponse {
 export interface ApiClient {
   healthz(): Promise<HealthzResponse>;
   listSessions(): Promise<SessionInfo[]>;
+  createSession(): Promise<{ sessionId: string; seq: number }>;
+  activateSession(sessionId: string): Promise<{ sessionId: string; seq: number }>;
   listApprovals(): Promise<string[]>;
   sendMessage(content: string): Promise<void>;
   settleApproval(id: string, response: string, feedback?: string): Promise<SettleResult>;
@@ -57,6 +59,13 @@ export function createApi(token: string, baseUrl = ''): ApiClient {
     healthz: () => request<HealthzResponse>('/healthz'),
 
     listSessions: () => request<SessionInfo[]>('/sessions'),
+
+    createSession: () => request<{ sessionId: string; seq: number }>('/sessions', { method: 'POST' }),
+
+    activateSession: (sessionId: string) =>
+      request<{ sessionId: string; seq: number }>(`/sessions/${encodeURIComponent(sessionId)}/activate`, {
+        method: 'POST',
+      }),
 
     listApprovals: async () => {
       const { pending } = await request<ApprovalsResponse>('/approvals');

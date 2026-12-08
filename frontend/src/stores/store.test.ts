@@ -11,8 +11,8 @@ describe('session store', () => {
   it('设置 token / 会话列表时自动选第一个当前会话', () => {
     useSessionStore.getState().setToken('t');
     useSessionStore.getState().setSessions([
-      { sessionId: 'a', cwd: '/tmp' },
-      { sessionId: 'b', cwd: '/tmp' },
+      { sessionId: 'a' },
+      { sessionId: 'b' },
     ]);
     expect(useSessionStore.getState().token).toBe('t');
     expect(useSessionStore.getState().currentId).toBe('a');
@@ -20,7 +20,7 @@ describe('session store', () => {
 
   it('已有当前会话时刷新列表不抢焦点', () => {
     useSessionStore.getState().setCurrent('b');
-    useSessionStore.getState().setSessions([{ sessionId: 'a', cwd: '/tmp' }]);
+    useSessionStore.getState().setSessions([{ sessionId: 'a' }]);
     expect(useSessionStore.getState().currentId).toBe('b');
   });
 });

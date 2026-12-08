@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { Shell, statusLabel } from './Shell';
 import { useSessionStore } from '../stores/session';
@@ -32,10 +32,23 @@ describe('Shell（三栏骨架）', () => {
   });
 
   it('渲染会话列表并高亮当前会话', () => {
-    useSessionStore.setState({ sessions: [{ sessionId: 's-a', cwd: '/a' }, { sessionId: 's-b', cwd: '/b' }], currentId: 's-b' });
+    useSessionStore.setState({ sessions: [{ sessionId: 's-a' }, { sessionId: 's-b' }], currentId: 's-b' });
     renderShell();
     expect(screen.getAllByTestId('session-item')).toHaveLength(2);
     expect(screen.getAllByTestId('session-item')[1]).toHaveAttribute('data-active', 'true');
+  });
+
+  it('新会话按钮回调到装配层', () => {
+    const onNew = vi.fn();
+    render(
+      <MantineProvider>
+        <Shell link="online" onNewSession={onNew}>
+          <div>时间线</div>
+        </Shell>
+      </MantineProvider>,
+    );
+    fireEvent.click(screen.getByTestId('new-session'));
+    expect(onNew).toHaveBeenCalledTimes(1);
   });
 
   it('状态文案三种取值', () => {

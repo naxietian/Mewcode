@@ -2,10 +2,9 @@
  * 应用骨架：顶栏（品牌 + 连接状态）、左侧会话列表、主区时间线、底部输入区。
  * 组件只消费 store，不直接发请求——网络动作统一由 App 装配层注入。
  */
-import { AppShell, Badge, Box, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
+import { AppShell, Badge, Box, Button, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useSessionStore } from '../stores/session';
-import { useStreamStore } from '../stores/stream';
 
 export type LinkState = 'online' | 'reconnecting' | 'offline' | 'unauthorized';
 
@@ -22,7 +21,7 @@ export function statusLabel(state: LinkState): string {
   }
 }
 
-export function Shell(props: { link: LinkState; children: ReactNode; footer?: ReactNode }) {
+export function Shell(props: { link: LinkState; children: ReactNode; footer?: ReactNode; onNewSession?: () => void }) {
   const sessions = useSessionStore((s) => s.sessions);
   const currentId = useSessionStore((s) => s.currentId);
   const setCurrent = useSessionStore((s) => s.setCurrent);
@@ -42,6 +41,16 @@ export function Shell(props: { link: LinkState; children: ReactNode; footer?: Re
         <Text size="xs" c="dimmed" mb="xs">
           会话
         </Text>
+        <Button
+          size="compact-sm"
+          variant="light"
+          mb="xs"
+          fullWidth
+          data-testid="new-session"
+          onClick={() => props.onNewSession?.()}
+        >
+          ＋ 新会话
+        </Button>
         <ScrollArea>
           <Stack gap={2}>
             {sessions.length === 0 && (
@@ -54,14 +63,11 @@ export function Shell(props: { link: LinkState; children: ReactNode; footer?: Re
                 key={s.sessionId}
                 data-testid="session-item"
                 data-active={s.sessionId === currentId}
-                onClick={() => {
-                  setCurrent(s.sessionId);
-                  useStreamStore.getState().reset();
-                }}
+                onClick={() => setCurrent(s.sessionId)}
                 style={{ padding: '6px 8px', borderRadius: 6, background: s.sessionId === currentId ? 'var(--mantine-color-default-hover)' : undefined }}
               >
                 <Text size="sm" truncate>
-                  {s.sessionId}
+                  {s.title || s.sessionId}
                 </Text>
               </UnstyledButton>
             ))}

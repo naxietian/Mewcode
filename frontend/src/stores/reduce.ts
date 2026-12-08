@@ -144,6 +144,8 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
       return push(state, { kind: 'system', text: String(d.text ?? '') });
     case 'replay_user':
       return push(state, { kind: 'user', text: String(d.text ?? '') });
+    case 'replay_assistant':
+      return push(state, { kind: 'assistant', text: String(d.text ?? '') });
     case 'clear':
       return emptyStream();
     default:

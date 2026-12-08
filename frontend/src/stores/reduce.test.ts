@@ -71,6 +71,15 @@ describe('reduceEvent（事件 → 时间线块）', () => {
     expect(s.blocks).toEqual([]);
   });
 
+  it('切换会话的历史回放：用户/助手消息各成块', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('replay_user', { text: '你好' }));
+    s = reduceEvent(s, ev('replay_assistant', { text: '在的' }));
+    expect(s.blocks).toHaveLength(2);
+    expect(s.blocks[0]).toMatchObject({ kind: 'user', text: '你好' });
+    expect(s.blocks[1]).toMatchObject({ kind: 'assistant', text: '在的' });
+  });
+
   it('未知/控制类事件不产生块', () => {
     const s = reduceEvent(b([]), ev('pong', {}));
     expect(s.blocks).toEqual([]);

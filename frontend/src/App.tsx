@@ -4,6 +4,7 @@ import { Shell, type LinkState } from './components/Shell';
 import { Timeline } from './components/Timeline';
 import { Composer } from './components/Composer';
 import { Banner } from './components/Banner';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Connection } from './lib/connection';
 import { createApi, ApiError } from './lib/api';
 import { readToken, stripToken } from './lib/token';
@@ -16,6 +17,7 @@ import type { Answer } from './components/QuestionCard';
 import type { CommandsPayload } from './types/protocol';
 
 export default function App() {
+  const [seed] = useState(() => Number(new URLSearchParams(window.location.search).get('seed') ?? 0));
   const [token] = useState(() => {
     const t = readToken(window.location.search);
     if (t) window.history.replaceState(null, '', `${window.location.pathname}${stripToken(window.location.search)}`);
@@ -27,6 +29,7 @@ export default function App() {
 
   const currentId = useSessionStore((s) => s.currentId);
   const setSessions = useSessionStore((s) => s.setSessions);
+  const setCurrent = useSessionStore((s) => s.setCurrent);
   const blocks = useStreamStore((s) => s.blocks);
   const apply = useStreamStore((s) => s.apply);
   const pushLocal = useStreamStore((s) => s.pushLocal);
@@ -37,11 +40,56 @@ export default function App() {
 
   const api = useMemo(() => createApi(token), [token]);
   const connRef = useRef<Connection | null>(null);
+  /** 服务端当前活跃会话；与 currentId 不一致时先 activate 再连 SSE。 */
+  const serverSessionRef = useRef<string | null>(null);
+  const blocksRef = useRef(blocks);
+  blocksRef.current = blocks;
 
-  // 连接生命周期：先拉会话与历史（AC1 刷新恢复），再从最新 seq 接 SSE
+  // 1) 会话列表：拿到"服务端当前会话"，首次进入时把它设为 currentId
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
+    void (async () => {
+      try {
+        const list = await api.listSessions();
+        if (cancelled) return;
+        setSessions(list);
+        const active = list.find((s) => s.current)?.sessionId ?? null;
+        serverSessionRef.current = active;
+        if (!useSessionStore.getState().currentId) {
+          const id = active ?? list[0]?.sessionId ?? null;
+          if (id) setCurrent(id);
+        }
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) setLink('unauthorized');
+      }
+      if (!cancelled) {
+        void api
+          .healthz()
+          .then(() => setLink((l) => (l === 'offline' ? 'reconnecting' : l)))
+          .catch(() => setLastError('无法连接后端，请确认 mewcode --remote 已启动'));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, api, setSessions, setCurrent, setLastError]);
+
+  // 2) 当前会话：切换 → activate → 拉历史 → 从最新 seq 接 SSE
+  useEffect(() => {
+    if (!token || !currentId) return;
+    let cancelled = false;
+    setDecisions({});
+
+    async function refreshSessions() {
+      try {
+        const list = await api.listSessions();
+        if (!cancelled) setSessions(list);
+      } catch {
+        /* 列表刷新失败不打断对话 */
+      }
+    }
+
     const conn = new Connection({
       token,
       onEvent: (env) => {
@@ -51,7 +99,10 @@ export default function App() {
           return;
         }
         if (env.type === 'stream_text') setPhase('streaming');
-        if (env.type === 'turn_complete' || env.type === 'loop_complete') setPhase('idle');
+        if (env.type === 'turn_complete' || env.type === 'loop_complete') {
+          setPhase('idle');
+          void refreshSessions();
+        }
         apply(env);
       },
       onStatus: (s) => {
@@ -60,7 +111,7 @@ export default function App() {
           return;
         }
         setLink(s === 'open' ? 'online' : 'reconnecting');
-        if (s === 'connecting' && blocks.length > 0) setBanner('连接断开，正在重连…');
+        if (s === 'connecting' && blocksRef.current.length > 0) setBanner('连接断开，正在重连…');
         if (s === 'open') setBanner(null);
       },
       onResync: () => setBanner('事件出现缺口，正在重新同步…'),
@@ -68,30 +119,28 @@ export default function App() {
     connRef.current = conn;
 
     void (async () => {
-      let lastSeq: number | undefined;
       try {
-        const list = await api.listSessions();
-        if (cancelled) return;
-        setSessions(list);
-        const id = list[0]?.sessionId;
-        if (id) {
-          const history = await api.history(id);
-          if (cancelled) return;
-          history.events.forEach((env) => apply(env));
-          lastSeq = history.seq;
+        if (serverSessionRef.current !== currentId) {
+          const switched = await api.activateSession(currentId);
+          serverSessionRef.current = switched.sessionId;
         }
+        useStreamStore.getState().reset();
+        const history = await api.history(currentId);
+        if (cancelled) return;
+        history.events.forEach((env) => apply(env));
+        conn.start(history.seq);
       } catch (e) {
+        if (cancelled) return;
         if (e instanceof ApiError && e.status === 401) {
           setLink('unauthorized');
           return;
         }
+        if (e instanceof ApiError && e.status === 409) {
+          setBanner('上一轮还在执行，等它结束再切换会话');
+          return;
+        }
+        setLastError(e instanceof Error ? e.message : String(e));
       }
-      if (cancelled) return;
-      conn.start(lastSeq);
-      void api
-        .healthz()
-        .then(() => setLink((l) => (l === 'offline' ? 'reconnecting' : l)))
-        .catch(() => setLastError('无法连接后端，请确认 mewcode --remote 已启动'));
     })();
 
     return () => {
@@ -100,7 +149,7 @@ export default function App() {
       connRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, currentId]);
 
   async function handleSend(text: string) {
     if (!token) return;
@@ -112,6 +161,20 @@ export default function App() {
       const msg = e instanceof Error ? e.message : String(e);
       setLastError(msg);
       pushLocal({ kind: 'error', text: `发送失败：${msg}` });
+    }
+  }
+
+  async function handleNewSession() {
+    try {
+      const created = await api.createSession();
+      serverSessionRef.current = created.sessionId;
+      setCurrent(created.sessionId);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setBanner('上一轮还在执行，等它结束再新建会话');
+        return;
+      }
+      setLastError(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -130,6 +193,15 @@ export default function App() {
     setDecisions((d) => decide({ decided: d }, id, 'allow').decided);
     connRef.current?.sendUp({ type: 'ask_user_response', id, answers: answers.map((a) => a.answer) });
   }
+
+  // 压测入口：?seed=1000 在本地灌 1000 个工具块（只影响前端，不发给后端）
+  useEffect(() => {
+    if (!seed) return;
+    for (let i = 0; i < seed; i++) {
+      pushLocal({ kind: 'tool', toolId: `seed-${i}`, toolName: 'Bash', args: { command: 'echo seed' }, output: 'ok', elapsed: 1 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed]);
 
   if (!token) {
     return (
@@ -170,12 +242,18 @@ export default function App() {
 
   return (
     <MantineProvider theme={theme} defaultColorScheme="dark">
-      <Shell link={link} footer={<Composer onSend={handleSend} commands={commands} disabled={!currentId} />}>
-        <Banner text={banner} />
-        <Box onClick={() => undefined} style={{ height: 'calc(100% - 40px)' }}>
-          <Timeline blocks={blocks} decisions={decisions} onDecide={handleDecide} onAnswer={handleAnswer} />
-        </Box>
-      </Shell>
+      <ErrorBoundary>
+        <Shell
+          link={link}
+          onNewSession={() => void handleNewSession()}
+          footer={<Composer onSend={handleSend} commands={commands} disabled={!currentId} />}
+        >
+          <Banner text={banner} />
+          <Box onClick={() => undefined} style={{ height: 'calc(100% - 40px)' }}>
+            <Timeline blocks={blocks} decisions={decisions} onDecide={handleDecide} onAnswer={handleAnswer} />
+          </Box>
+        </Shell>
+      </ErrorBoundary>
     </MantineProvider>
   );
 }

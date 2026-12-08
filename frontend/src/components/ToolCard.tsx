@@ -33,7 +33,11 @@ export function ToolCard({ block }: { block: Block }) {
 
       {block.output !== undefined && (
         <Box mt="xs">
-          <Text size="xs" style={{ whiteSpace: 'pre-wrap', fontFamily: 'var(--mantine-font-family-monospace)' }}>
+          <Text
+            size="xs"
+            c={block.isError ? 'red.4' : undefined}
+            style={{ whiteSpace: 'pre-wrap', fontFamily: 'var(--mantine-font-family-monospace)' }}
+          >
             {block.output}
           </Text>
         </Box>

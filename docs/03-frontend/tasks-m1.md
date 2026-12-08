@@ -19,7 +19,11 @@
 | 11 | 审批卡（权限/问题两型） | `src/components/ApprovalCard.tsx`、`QuestionCard.tsx`、`src/stores/approval.ts` | `npm test -- approval` | ✅（6144f4b，与 12 同提交） |
 | 12 | Composer + 命令提示 | `src/components/Composer.tsx`、`CommandHint.tsx`、`src/stores/ui.ts` | `npm test -- composer` | ✅（6144f4b） |
 | 13 | 构建产物与 Java 托管交接 | `frontend/dist`、`vite.config.ts`（`base:'/'`）、`build.gradle.kts`（shadowJar 打 `web/`）、`RemoteServer` 静态托管 | `npm run build` + `accept-m1.ps1` 步骤 4 | ✅（b2445b6） |
-| 14 | AC1–AC9 验收 | `scripts/accept-m1.ps1`、`docs/03-frontend/checklist-v1.md` | 脚本 7 步全绿 + 手工清单待用户执行 | ✅ 自动项通过（见 checklist）；手工 AC 待填 |
+| 14 | AC1–AC9 验收 | `scripts/accept-m1.ps1`、`docs/03-frontend/checklist-v1.md` | 脚本 7 步全绿 + 手工清单待用户执行 | ✅ 自动 7/7 通过（72 tests / 777ms / port 5223）；手工 AC 待填 |
+| 15 | 多会话：列表 / 新建 / 切换 | `RemoteServer`（`GET/POST /sessions`、`activate`、`switchToSession`）、`Shell.tsx`（＋新会话）、`App.tsx`（切会话先 activate 再回放） | `accept-m1` 5–7 + 手工 AC1 第 4 步 | ✅（待手工复测） |
+| 16 | 审批等待期不再误报 `Stream timeout` | `RemoteServer.consumeAgentEvents`（`pendingIds` 非空则继续等） | `gradlew test` | ✅ |
+| 17 | `ask_user` options 改发字符串（AC5 黑屏根因） | `RemoteServer` 事件组装 | 手工 AC5 | ✅ |
+| 18 | 验收话术表 + `?seed=1000` 压测入口 + ErrorBoundary + 工具错误红色 | `checklist-v1.md`、`App.tsx`、`ToolCard.tsx`、`ErrorBoundary.tsx` | 手工 AC3/AC8/AC5 | ✅（本提交） |
 
 ## 每任务固定动作
 
@@ -40,3 +44,7 @@
 
 - 不改协议字段；不在前端重建业务真相；不引 Redux/MobX/tRPC
 - 不做多会话并行执行；SSE 只有 `id:` + `data:`
+
+## 打包注意
+
+`shadowJar` 只 `from("frontend/dist")`，**不依赖** `npm run build`。改前端后必须先 `cd frontend; npm run build` 再 `gradlew shadowJar`，否则 jar 里是旧包（验收脚本步骤 4 只查 `web/` 存在，查不出新旧）。
