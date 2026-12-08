@@ -125,6 +125,7 @@ export class Connection {
           lastEventId: lastId != null ? String(lastId) : undefined,
           signal,
           onMessage: (m) => this.handleMessage(m),
+          onOpen: () => this.opts.onStatus?.('open'),
         });
       } catch (e) {
         // 401 是令牌问题：重试多少次都不会好，直接停下来让 App 提示重新打开

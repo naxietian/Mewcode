@@ -33,6 +33,7 @@ function makeHarness(opts: { onResync?: (id: number | null) => void } = {}) {
       });
       o.signal?.addEventListener('abort', () => finish(), { once: true });
       calls.push({ lastEventId: o.lastEventId, push: (e) => o.onMessage({ data: JSON.stringify(e) }), end: () => finish() });
+      o.onOpen?.();
       return p;
     },
     openWs: () => ({
@@ -117,6 +118,14 @@ describe('Connection（SSE 下行 + WS 上行）', () => {
     const before = h.calls.length;
     await flush();
     expect(h.calls.length).toBe(before);
+  });
+
+  it('SSE 建立后上报 open，徽章不会一直停在重连中', async () => {
+    const h = makeHarness();
+    h.conn.start();
+    await flush();
+    expect(h.statuses).toContain('open');
+    h.conn.stop();
   });
 
   it('start(lastSeq) 让第一次 SSE 带上 Last-Event-ID', async () => {

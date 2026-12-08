@@ -23,6 +23,8 @@ export interface SseConnectOptions {
   lastEventId?: string;
   signal?: AbortSignal;
   onMessage: (msg: SseMessage) => void;
+  /** 响应头到达（HTTP 200、流可用）时回调一次，用于把状态从 connecting 切到 open。 */
+  onOpen?: () => void;
 }
 
 export function parseSseChunk(buffer: string): { messages: SseMessage[]; rest: string } {
@@ -79,6 +81,7 @@ export async function connectSse(opts: SseConnectOptions): Promise<void> {
 
   if (!res.ok) throw new SseHttpError(res.status);
   if (opts.signal?.aborted) return;
+  opts.onOpen?.();
   if (!res.body) return;
 
   const reader = res.body.getReader();

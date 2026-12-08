@@ -21,14 +21,17 @@
 
 阶段 1（浏览器闭环）**代码与自动验收已完成**（2026-12-08 20:0x），**手工 AC1–AC9 待用户执行**，见 `docs/03-frontend/checklist-v1.md`。
 
-- 分支 `feat/m1-web`，Task 1–14 全部提交（本轮 AC1 修复另提一提交）。
-- `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-08 20:2x）：前端 69 passed、1000 块渲染 895ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放有 seq 且事件齐。
-- 期间修掉的真问题：
-  1. Javalin `SseHandler` 回调返回即关连接 → 自建 `ServletSseSink` 长连接。
+- 分支 `feat/m1-web`，Task 1–14 全部提交，工作区干净。
+- `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-08 20:50，最新一轮）：前端 **70** passed、1000 块渲染 811ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=25 latest=25。
+- 三轮修复的真问题：
+  1. Javalin `SseHandler` 回调返回即关连接 → `ServletSseSink`。
   2. `EventRingBuffer.covers()` 把"客户端 seq 领先"误判为可补发 → 改为不可补发，触发 `resync_required`。
-  3. **AC1 首跑失败（用户 2026-12-08 20:1x 反馈"一直重连"）**：启动日志只打裸地址，用户把令牌粘进 URL 路径 → 前端读不到 `?token=`，回退到旧 `localStorage` 令牌 → 全部 401 → 无限重连（服务端日志里能看到 401；若日志出现 `Before filter ... 500`，多半是旧 jar 与新前端不配套，重新打包）。修法：启动日志打印带 `?token=` 的完整地址；SSE 401 → `onStatus('unauthorized')` 停止重试并显示"令牌无效或已过期"页；新增 `GET /sessions/{id}/messages`，启动时先拉历史再按 `seq` 接 SSE。
-  4. `/ws` 之前不受令牌保护（Javalin 的 before 不覆盖 WS 升级）→ WS 用 `?token=` 校验（浏览器 WebSocket 不能带 Authorization 头），前端连接层拼上。
-- **下一步**：用户用新 jar 重跑手工 AC（重点 AC1/AC4/AC7）→ 填 `checklist-v1.md` → 阶段 2（Electron 壳）规划。
+  3. **令牌流程**：启动日志打裸地址 → 用户把令牌粘进路径 → 读不到 `?token=`、回退旧 localStorage → 401 无限重连。已打印完整带令牌地址、401 显示"令牌无效"页、新增历史回放。
+  4. `/ws` 之前不受令牌保护（before 不覆盖 WS 升级）→ WS 用 `?token=` 校验。
+  5. **SSE 连接真的会断（关键）**：`/events` 路由返回时 Javalin 结束请求，`startAsync` 也活不下来 → 前端每秒重连、靠缓冲区重放，表现为"一直重连中 + 文本成批蹦出"。改为**路由线程守连接**（`Thread.sleep` + 15s 心跳，写失败退出）。实测 `stream_text` 逐帧到达（12 帧/200ms 级）。
+  6. **状态徽章**：`Connection` 从不发 `open` → 徽章永远"重连中"。`sse.ts` 增加 `onOpen` 回调后按 `open` 显示"已连接"。
+  7. **AC3 全部命令执行失败**：`BashTool` 硬编码 `bash -c`，Windows 上落到 WSL 入口（缺 `/bin/bash`）。新增 `tool/impl/ShellResolver`：优先 Git Bash、退回 `powershell.exe -NoProfile -Command`、`MEWCODE_SHELL` 可覆盖；实测 `echo mewcode-ok` 返回原文。
+- **下一步**：用户用新 jar 重跑 AC1/AC2/AC3（AC1 第 4 步"切会话"未实现，属功能缺口）→ 填 `checklist-v1.md` → 决定"多会话"是否补做 → 阶段 2（Electron 壳）规划。
 
 ## 已冻结的决策（改动须写 ADR，不得直接改）
 
@@ -75,16 +78,18 @@
 - `AskUserRequestEvent` 的多问题是否允许部分回答后提交？（当前实现：整组提交，缺省空答案）
 - ~~`tool_output_chunk` 何时接上产生点？~~ **阶段 2 之后再定**（当前只有契约与映射；需要 Bash 流式管道）
 - 进程重启后历史丢失：`GET /sessions/{id}/messages` 只回本进程缓冲；要不要落盘到会话文件（阶段 3 再定）
+- **多会话未实现**：侧栏只能展示当前会话，没有"新建/切换"；补做要重初始化 Agent/Conversation 并换 `SseHub`（建议单列任务，阶段 2 前定）
 
 ## 关键事实锚点（省去重新读代码）
 
 - 事件源：`src/main/java/com/mewcode/agent/AgentEvent.java`，**15 个 record**（原 13 个 + `ToolOutputChunkEvent(toolId, chunk, stream)` + `FileChangeEvent(path, kind, before, after, toolId)`）
 - 桥层（全部在 `src/main/java/com/mewcode/remote/protocol/`）：`EventEnvelope(type,seq,sessionId,ts,data)`、`EventCodec`（`frame` 返回 LinkedHashMap，`toSseData` 出 JSON，`sseBlock` 出三行帧，`from(AgentEvent)` 出 `EventPayload`，审批/thinking-complete 返回 null）、`SeqAllocator`、`EventRingBuffer`（容量 ≤0 抛 IAE；`covers(lastSeq)`：`lastSeq > latestSeq` 直接 false，空缓冲只认 0，否则最旧 seq ≤ lastSeq+1）、`SseHub(容量, sessionId)`、`SseSink` 端口、`ServletSseSink`（`startAsync` + `setTimeout(0)` + 持有 `ServletOutputStream`；Javalin 自带的 `SseHandler` 在回调返回时关连接，**不要用**）、`JavalinSseSink`（仅测试用）、`ApprovalRegistry`（id `perm_N`/`ask_N`，同 id 只结算一次）、`ServerToken`（32 位小写 hex，`MessageDigest.isEqual` 常量时间）
-- `RemoteServer`：`GET /`（直接吐 `index.html` 字节，302 会丢 `?token=`）、`GET /index.html`、`GET /assets/*`（`/web` CLASSPATH 静态托管）、`GET /healthz`、`GET /events`（手工 `startAsync` + `ServletSseSink`，读 `Last-Event-ID` 补发/缺口）、`GET /sessions`、`GET /sessions/{id}/messages`（历史回放：`{sessionId, seq, events:[Envelope]}`，别的 id 404 `unknown_session`）、`GET /approvals`、`POST /messages`（202）、`POST /approvals/{id}`（409 `already_settled`）、`WS /ws`（只上行，**query `?token=` 校验，失败 close 1008**）；`before` 过滤器放行 `/`、`/index.html`、`/healthz`、`/assets/`，其余校验 `Authorization: Bearer <token>`（**before 不覆盖 WS 升级**）；启动打印 `Remote UI: http://127.0.0.1:<port>/?token=<token>`（完整地址，直接可点）与 `Access token`；`/favicon.ico` 仍 401（噪音，未处理）
+- `RemoteServer`：`GET /`（直接吐 `index.html` 字节，302 会丢 `?token=`）、`GET /index.html`、`GET /assets/*`（`/web` CLASSPATH 静态托管）、`GET /healthz`、`GET /events`（**路由线程守连接**：`ctx.res().getOutputStream()` + 15s 心跳 `Thread.sleep`，写失败退出；`startAsync`/`SseHandler` 都会被 Javalin 在路由返回时结束）、`GET /sessions`、`GET /sessions/{id}/messages`（历史回放：`{sessionId, seq, events:[Envelope]}`，别的 id 404 `unknown_session`）、`GET /approvals`、`POST /messages`（202）、`POST /approvals/{id}`（409 `already_settled`）、`WS /ws`（只上行，**query `?token=` 校验，失败 close 1008**）；`before` 过滤器放行 `/`、`/index.html`、`/healthz`、`/assets/`，其余校验 `Authorization: Bearer <token>`（**before 不覆盖 WS 升级**）；启动打印 `Remote UI: http://127.0.0.1:<port>/?token=<token>`（完整地址，直接可点）与 `Access token`；`/favicon.ico` 仍 401（噪音，未处理）
 - 前端关键位置：`frontend/src/App.tsx`（装配：token → 启动时 `listSessions → history(id) → apply → conn.start(latestSeq)`；401 → `link='unauthorized'` 显示"令牌无效"页）、`lib/connection.ts`（SSE+WS+退避重连+`Last-Event-ID`；`start(lastSeq)` 先 seed 游标；SSE 401 停止重试）、`lib/sse.ts`（手写 fetch 解析，`SseHttpError.status`）、`lib/seq.ts`（游标/去重/缺口/`seed`）、`lib/reduce.ts`（块归并：`stream_text`/`thinking_text` 增量、`tool_use` 建卡）、`components/Shell.tsx`（切会话时 `setCurrent` + `stream.reset()`；`LinkState` 含 `unauthorized`）、`lib/token.ts`（URL `?token=` 优先，写 `localStorage.mewcode.token`）、`vite.config.ts`（dev 代理 `127.0.0.1:5200`、`base:'/'`）
 - 验收：`pwsh scripts/accept-m1.ps1`（**7 步**，需 danger-full-access；外层别用 `| Select-Object` 接输出，会因缓冲显得卡死；用 `Start-Process -RedirectStandardOutput` 落盘看）
 - 测试命令：`.\gradlew.bat test --console=plain`（**必须**带 `sandbox_permissions: danger-full-access`，workspace-write 下 java.exe 起不来）；前端 `cd frontend; npx vitest run` / `npx tsc --noEmit`（同样需要 danger-full-access）
 - 旧 `broadcast(Map)` 保留但已改为 `hub.publish(type, data)` 的薄封装，避免一次性改 20 个调用点；新代码用 `publish(type, data)`
+- 工具执行 shell：`src/main/java/com/mewcode/tool/impl/ShellResolver.java`（Windows 优先 `C:\Program Files\Git\bin\bash.exe`，否则 `powershell.exe -NoProfile -NonInteractive -Command`；`MEWCODE_SHELL` 覆盖；`BashTool` 已改用）
 - 文件变更产生点：`src/main/java/com/mewcode/agent/StreamingExecutor.java`（`executeSingle` 里 `FileChangeProbe.snapshot` → `tool.execute` → `diff` → 发 `FileChangeEvent`；`WriteFile`/`EditFile` 前缀 64 KB 截断）
 - 构建：Gradle Kotlin DSL，Java 21 toolchain，JUnit 5.11.4，Jackson 2.21.3，Javalin 6.6.0
 - 测试命令：`.\gradlew.bat test --console=plain`（**必须**带 `sandbox_permissions: danger-full-access`，workspace-write 下 java.exe 起不来）

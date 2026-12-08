@@ -139,7 +139,10 @@ public class BashTool implements Tool {
                 actualCommand = sandbox.wrap(command, sandboxConfig);
             }
 
-            ProcessBuilder pb = new ProcessBuilder("bash", "-c", actualCommand);
+            // Windows 上裸 bash 可能是 WSL 入口：由 ShellResolver 选 Git Bash / PowerShell
+            java.util.List<String> cmd = new java.util.ArrayList<>(ShellResolver.command());
+            cmd.add(actualCommand);
+            ProcessBuilder pb = new ProcessBuilder(cmd);
             // 合并 stdout 和 stderr 到同一个流，简化输出解析
             pb.redirectErrorStream(true);
 

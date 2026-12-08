@@ -179,11 +179,9 @@ public class RemoteServer {
                 })
                 .get("/healthz", ctx -> ctx.json(Map.of("ok", true)))
                 .get("/events", ctx -> {
-                    // 自己 startAsync：Javalin 的 SseHandler 回调一返回就关连接，撑不住长连接
-                    var async = ctx.req().startAsync();
-                    async.setTimeout(0);
-                    jakarta.servlet.http.HttpServletResponse resp =
-                            (jakarta.servlet.http.HttpServletResponse) async.getResponse();
+                    // 路由线程守住连接：Javalin 在路由返回时会结束请求，异步上下文也活不下来；
+                    // 本机只有 1–2 个客户端，占一个工作线程换"连接不关"是划算的。
+                    var resp = ctx.res();
                     resp.setStatus(200);
                     resp.setCharacterEncoding("UTF-8");
                     resp.setContentType("text/event-stream");
@@ -191,12 +189,22 @@ public class RemoteServer {
                     resp.setHeader("X-Accel-Buffering", "no");
                     resp.flushBuffer();
 
-                    var sink = new ServletSseSink(async, resp.getOutputStream());
+                    var sink = new ServletSseSink(null, resp.getOutputStream());
                     hub.attach(sink, ctx.header("Last-Event-ID"));
                     publish("connected", Map.of(
                             "session", sessionId,
                             "cwd", System.getProperty("user.dir")
                     ));
+
+                    // 15 秒一次心跳；写失败即视为客户端断开
+                    try {
+                        while (!sink.terminated()) {
+                            Thread.sleep(15_000);
+                            sink.keepAlive();
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
                 })
                 .get("/sessions", ctx -> ctx.json(List.of(Map.of(
                         "sessionId", sessionId,
