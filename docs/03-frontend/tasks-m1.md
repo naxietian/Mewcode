@@ -13,13 +13,13 @@
 | 5 | session/stream store（块归并） | `src/stores/session.ts`、`src/stores/stream.ts`、`src/stores/reduce.ts` | reduce 7/7 + store 3/3 | ✅（dd931b0） |
 | 6 | 连接层（SSE+WS+退避重连+缺口重放） | `src/lib/connection.ts` | connection 6/6 | ✅（9a385b8） |
 | 7 | Shell + 侧栏 + 状态徽章 | `src/components/Shell.tsx` | Shell 4/4 | ✅（6885c58） |
-| 8 | 时间线基础渲染 | `src/components/Timeline.tsx`、`UserMessage.tsx`、`AssistantMessage.tsx`、`ThinkingBlock.tsx`、`ErrorCard.tsx`、`CompactCard.tsx`、`RetryBadge.tsx` | `npm test -- timeline` | ☐ |
-| 9 | ToolCard（schema 驱动 + file_change） | `src/components/ToolCard.tsx` | `npm test -- toolcard` | ☐ |
-| 10 | DiffView（CodeMirror merge） | `src/components/DiffView.tsx` | `npm test -- diffview` | ☐ |
-| 11 | 审批卡（权限/问题两型） | `src/components/ApprovalCard.tsx`、`QuestionCard.tsx`、`src/stores/approval.ts` | `npm test -- approval` | ☐ |
-| 12 | Composer + 命令提示 | `src/components/Composer.tsx`、`CommandHint.tsx`、`src/stores/ui.ts` | `npm test -- composer` | ☐ |
-| 13 | 构建产物与 Java 托管交接 | `frontend/dist`、`vite.config.ts`（`base:'/'`）、临时 `RemoteServer` 静态目录开关 | `npm run build` + 浏览器打开 | ☐ |
-| 14 | AC1–AC9 手工验收 | `scripts/accept-m1.ps1`、`docs/03-frontend/checklist-v1.md` | 脚本 5 项 + 手工清单 | ☐ |
+| 8 | 时间线基础渲染 | `src/components/Timeline.tsx`、`UserMessage.tsx`、`AssistantMessage.tsx`、`ThinkingBlock.tsx`、`ErrorCard.tsx`、`CompactCard.tsx`、`RetryBadge.tsx` | `npm test -- timeline` | ✅（77f2253） |
+| 9 | ToolCard（schema 驱动 + file_change） | `src/components/ToolCard.tsx` | `npm test -- toolcard` | ✅（4d39263） |
+| 10 | DiffView（CodeMirror merge） | `src/components/DiffView.tsx` | `npm test -- diffview` | ✅（04def17） |
+| 11 | 审批卡（权限/问题两型） | `src/components/ApprovalCard.tsx`、`QuestionCard.tsx`、`src/stores/approval.ts` | `npm test -- approval` | ✅（6144f4b，与 12 同提交） |
+| 12 | Composer + 命令提示 | `src/components/Composer.tsx`、`CommandHint.tsx`、`src/stores/ui.ts` | `npm test -- composer` | ✅（6144f4b） |
+| 13 | 构建产物与 Java 托管交接 | `frontend/dist`、`vite.config.ts`（`base:'/'`）、`build.gradle.kts`（shadowJar 打 `web/`）、`RemoteServer` 静态托管 | `npm run build` + `accept-m1.ps1` 步骤 4 | ✅（b2445b6） |
+| 14 | AC1–AC9 验收 | `scripts/accept-m1.ps1`、`docs/03-frontend/checklist-v1.md` | 脚本 6 步全绿 + 手工清单待用户执行 | ✅ 自动项通过（见 checklist）；手工 AC 待填 |
 
 ## 每任务固定动作
 

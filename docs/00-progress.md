@@ -4,7 +4,7 @@
 > 规则：每通过一个审批点，更新本文件的「当前阶段 / 已完成 / 下一步」三节。
 
 **项目**：mewcode-java 可视化前端 v1（TUI 内核已有，补 Web 前端 + Electron 壳）
-**更新**：2026-12-07
+**更新**：2026-12-08
 
 ## 协作约定（任何会话、任何分叉都必须遵守）
 
@@ -19,12 +19,12 @@
 
 ## 当前阶段
 
-阶段 1（浏览器闭环）**代码已写到 Task 13，用户主动暂停，明天继续**（2026-12-07 21:5x 暂停）。
+阶段 1（浏览器闭环）**代码与自动验收已完成**（2026-12-08 20:0x），**手工 AC1–AC9 待用户执行**，见 `docs/03-frontend/checklist-v1.md`。
 
-- 分支 `feat/m1-web`，Task 1–12 已提交；工作区有一组待提交改动（Task 13：静态托管 + 应用装配 + SSE 传输修复）。
-- **重要修复**：Javalin 的 `SseHandler` 在 `ctx.async(...)` 回调返回时就关连接，撑不住长连接——改为自建 `ServletSseSink`（`startAsync` + 持有 `ServletOutputStream`），`/events` 才真正常驻。已用 `curl` 与浏览器验证。
-- Task 13 已验证：`frontend` 构建产物打进 jar 的 `web/`；`/` 直接吐 `index.html`（302 会丢 `?token=`）；`/assets/*` 200；无 token 的 `/sessions` 401；带 token 200；浏览器打开可见顶栏/会话列表/空时间线/输入区。
-- **待办**：提交这批改动 → Task 14（`scripts/accept-m1.ps1` 自动化可测部分 + `checklist-v1.md` 手工验收 AC1–AC9：刷新不丢任务、拔网线重连、断线审批、1000 块 60fps）→ 更新本文件。
+- 分支 `feat/m1-web`，Task 1–14 全部提交，工作区干净（Task 14 的 `covers` 修复与文档更新待提交）。
+- `pwsh scripts/accept-m1.ps1` 6/6 通过：前端 66 passed、1000 块渲染 810ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对。
+- 期间修掉的两个真问题：Javalin `SseHandler` 回调返回即关连接（改自建 `ServletSseSink` 长连接）；`EventRingBuffer.covers()` 把"客户端 seq 领先"误判为可补发（改为不可补发，触发 `resync_required`）。
+- **下一步**：用户按清单做手工验收（约 15 分钟）→ 填 `checklist-v1.md` 结论 → 阶段 2（Electron 壳）规划。
 
 ## 已冻结的决策（改动须写 ADR，不得直接改）
 
@@ -49,13 +49,19 @@
 - [x] `RemoteServer` 改造：`GET /events`（SSE）+ `GET /healthz` + `GET /sessions` + `GET /approvals` + `POST /messages` + `POST /approvals/{id}`；bind 改 `127.0.0.1`；WS 只上行；下行统一经 `SseHub`
 - [x] 测试：EventCodecTest 5 / EventRingBufferTest 8 / SseHubTest 7 / EventMappingTest 11 / NewEventMappingTest 4 / FileChangeProbeTest 6 / ApprovalRegistryTest 6 / ServerTokenTest 3 / ContractSnapshotTest 4（共 54 个协议相关用例），全量 `gradlew test` 绿
 - [x] `scripts/accept-m0.ps1`：5 项验收全部通过（用 `pwsh` 跑，别用 Windows PowerShell 5.1，中文编码会炸语法）
+- [x] 阶段 1 计划：`docs/03-frontend/plan-m1-frontend.md` + `tasks-m1.md`（14 任务，分四段）← **已获用户批准 2026-12-07（"计划过"）**
+- [x] 阶段 1 实现（2026-12-07 ~ 12-08，分支 `feat/m1-web`，13 个提交 `9fe9b86`…`b2445b6`）：
+  - `frontend/`：React 19 + TS + Vite 8 + Mantine 9.9 + Zustand；`lib/`（api/sse/seq/connection/token/reduce）、`stores/`（session/stream/ui/approval）、`components/`（Shell/Timeline/各消息块/ToolCard/DiffView/审批卡/Composer）、`perf/render-1000.test.tsx`
+  - `build.gradle.kts`：shadowJar 把 `frontend/dist` 打进 jar 的 `web/`；`RemoteServer` 静态托管 + 令牌白名单
+  - `scripts/accept-m1.ps1`（6 步）+ `docs/03-frontend/checklist-v1.md`（自动项已填、手工项待用户）
+- [x] 阶段 1 自动验收全绿（2026-12-08）：前端 66 passed、1000 块渲染 810ms、后端全量绿、jar 内含 `web/`、鉴权/补发/缺口/下行帧全对
 
 ## 下一步（按序）
 
-1. 用户审批阶段 1 计划（`99-approval-snapshot.md` 是摘要）→ 回 `计划过` 即开工
-2. 按 `tasks-m1.md` Task 1 → 14 执行；每任务一次提交、勾表
-3. 建议 Task 1–5 由我自己写（地基，顺序性强）；Task 6–11 可切 subagent-driven-development
-4. 阶段 1 收尾：`accept-m1.ps1` + AC1–AC9 手工清单 → `checklist-v1.md`
+1. 用户按 `docs/03-frontend/checklist-v1.md` 手工执行 AC1–AC9（约 15 分钟），把结果填回该文件
+2. 手工项若有失败：按清单里的现象描述定位，修完重跑 `accept-m1.ps1` + 对应手工项
+3. 阶段 1 判定完成后，写阶段 2（Electron 壳）的 `plan-m2` + `tasks-m2`，走同样的"计划 → 审批 → 执行"三段
+4. 阶段 2 前先把 `GET /sessions/{id}/messages` 补上（刷新恢复历史目前只恢复实时缓冲，见未决问题）
 
 ## 未决问题（下次必须先问）
 
@@ -63,14 +69,17 @@
 - ~~事件环形缓冲容量？~~ **已定：4096 帧/会话**（`new SseHub(4096, sessionId)`），不落盘（历史走 `GET /sessions/{id}/messages`，阶段 1 补）
 - Electron 版本是否与"纯浏览器模式"共用同一份前端构建产物？（当前假设：是）
 - `AskUserRequestEvent` 的多问题是否允许部分回答后提交？（当前实现：整组提交，缺省空答案）
-- `tool_output_chunk` 何时接上产生点？（当前只有契约与映射；需要 Bash 流式管道，建议阶段 2 之后）
+- ~~`tool_output_chunk` 何时接上产生点？~~ **阶段 2 之后再定**（当前只有契约与映射；需要 Bash 流式管道）
+- 刷新后恢复历史：`GET /sessions/{id}/messages` 还没实现，目前刷新只能拿回实时环形缓冲（最近 4096 帧）；阶段 2 前补
 
 ## 关键事实锚点（省去重新读代码）
 
 - 事件源：`src/main/java/com/mewcode/agent/AgentEvent.java`，**15 个 record**（原 13 个 + `ToolOutputChunkEvent(toolId, chunk, stream)` + `FileChangeEvent(path, kind, before, after, toolId)`）
-- 桥层（全部在 `src/main/java/com/mewcode/remote/protocol/`）：`EventEnvelope(type,seq,sessionId,ts,data)`、`EventCodec`（`frame` 返回 LinkedHashMap，`toSseData` 出 JSON，`sseBlock` 出三行帧，`from(AgentEvent)` 出 `EventPayload`，审批/thinking-complete 返回 null）、`SeqAllocator`、`EventRingBuffer`（容量 ≤0 抛 IAE，`covers(lastSeq)` = 最旧 seq ≤ lastSeq+1）、`SseHub(容量, sessionId)`、`SseSink` 端口、`JavalinSseSink`、`ApprovalRegistry`（id `perm_N`/`ask_N`，同 id 只结算一次）、`ServerToken`（32 位小写 hex，`MessageDigest.isEqual` 常量时间）
-- `RemoteServer`：`GET /`（静态页）、`GET /healthz`、`GET /events`（`new SseHandler(client -> ...)`，读 `Last-Event-ID` 头补发）、`GET /sessions`、`GET /approvals`、`POST /messages`（202）、`POST /approvals/{id}`（409 `already_settled`）、`WS /ws`（只上行，回包只有 `command_error` 的兼容位）；`before` 过滤器对除 `/`、`/healthz` 外全部路由校验 `Authorization: Bearer <token>`；启动打印 `Remote UI: http://127.0.0.1:<port>` 与 `Access token`
-- 关键：Javalin 6.6 **没有** `app.sse(...)`；SSE 用 `io.javalin.http.sse.SseHandler(Consumer<SseClient>)` 注册成普通 `GET` 路由（已用 javap 核对），`SseClient` 有 `keepAlive()`/`sendEvent(name,msg,id)`/`terminated()`/`close()`
+- 桥层（全部在 `src/main/java/com/mewcode/remote/protocol/`）：`EventEnvelope(type,seq,sessionId,ts,data)`、`EventCodec`（`frame` 返回 LinkedHashMap，`toSseData` 出 JSON，`sseBlock` 出三行帧，`from(AgentEvent)` 出 `EventPayload`，审批/thinking-complete 返回 null）、`SeqAllocator`、`EventRingBuffer`（容量 ≤0 抛 IAE；`covers(lastSeq)`：`lastSeq > latestSeq` 直接 false，空缓冲只认 0，否则最旧 seq ≤ lastSeq+1）、`SseHub(容量, sessionId)`、`SseSink` 端口、`ServletSseSink`（`startAsync` + `setTimeout(0)` + 持有 `ServletOutputStream`；Javalin 自带的 `SseHandler` 在回调返回时关连接，**不要用**）、`JavalinSseSink`（仅测试用）、`ApprovalRegistry`（id `perm_N`/`ask_N`，同 id 只结算一次）、`ServerToken`（32 位小写 hex，`MessageDigest.isEqual` 常量时间）
+- `RemoteServer`：`GET /`（直接吐 `index.html` 字节，302 会丢 `?token=`）、`GET /index.html`、`GET /assets/*`（`/web` CLASSPATH 静态托管）、`GET /healthz`、`GET /events`（手工 `startAsync` + `ServletSseSink`，读 `Last-Event-ID` 补发/缺口）、`GET /sessions`、`GET /approvals`、`POST /messages`（202）、`POST /approvals/{id}`（409 `already_settled`）、`WS /ws`（只上行）；`before` 过滤器放行 `/`、`/index.html`、`/healthz`、`/assets/`，其余校验 `Authorization: Bearer <token>`；启动打印 `Remote UI: http://127.0.0.1:<port>` 与 `Access token`；`/favicon.ico` 仍 401（噪音，未处理）
+- 前端关键位置：`frontend/src/App.tsx`（装配：token → api/connection → stores → 组件）、`lib/connection.ts`（SSE+WS+退避重连+`Last-Event-ID`）、`lib/seq.ts`（游标/去重/缺口）、`lib/reduce.ts`（块归并：`stream_text`/`thinking_text` 增量、`tool_use` 建卡）、`components/Shell.tsx`（切会话时 `setCurrent` + `stream.reset()`）、`lib/token.ts`（URL `?token=` 优先，写 `localStorage.mewcode.token`）、`vite.config.ts`（dev 代理 `127.0.0.1:5200`、`base:'/'`）
+- 验收：`pwsh scripts/accept-m1.ps1`（6 步，需 danger-full-access；外层别用 `| Select-Object` 接输出，会因缓冲显得卡死；用 `Start-Process -RedirectStandardOutput` 落盘看）
+- 测试命令：`.\gradlew.bat test --console=plain`（**必须**带 `sandbox_permissions: danger-full-access`，workspace-write 下 java.exe 起不来）；前端 `cd frontend; npx vitest run` / `npx tsc --noEmit`（同样需要 danger-full-access）
 - 旧 `broadcast(Map)` 保留但已改为 `hub.publish(type, data)` 的薄封装，避免一次性改 20 个调用点；新代码用 `publish(type, data)`
 - 文件变更产生点：`src/main/java/com/mewcode/agent/StreamingExecutor.java`（`executeSingle` 里 `FileChangeProbe.snapshot` → `tool.execute` → `diff` → 发 `FileChangeEvent`；`WriteFile`/`EditFile` 前缀 64 KB 截断）
 - 构建：Gradle Kotlin DSL，Java 21 toolchain，JUnit 5.11.4，Jackson 2.21.3，Javalin 6.6.0

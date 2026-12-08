@@ -113,6 +113,18 @@ class SseHubTest {
     }
 
     @Test
+    void clientAheadOfServerAsksResync() {
+        var hub = new SseHub(10, "s_1");
+        hub.publish("stream_text", Map.of("n", 1));
+
+        var sink = new FakeSink();
+        hub.attach(sink, "999999");
+
+        assertEquals(1, sink.sent.size(), "客户端 seq 比服务端新，说明服务端重置过，必须重同步");
+        assertEquals("resync_required", sink.sent.get(0)[0]);
+    }
+
+    @Test
     void closedSinkIsDroppedSilently() {
         var hub = new SseHub(10, "s_1");
         var sink = new FakeSink();
