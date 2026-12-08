@@ -69,6 +69,17 @@ public class RemoteServer {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    // ── 控制台日志 ────────────────────────────────────────────────────
+    // 项目依赖 slf4j-nop，Javalin/Jetty 的日志全被丢掉；这里自己打关键事件。
+    private static final java.time.format.DateTimeFormatter LOG_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    private static void log(String fmt, Object... args) {
+        System.out.printf("[%s] %s%n",
+                java.time.LocalTime.now().format(LOG_TIME),
+                args.length == 0 ? fmt : String.format(fmt, args));
+    }
+
     // ── 配置 ──────────────────────────────────────────────────────────
     private final List<ProviderConfig> providers;
     private final List<McpServerConfig> mcpConfigs;
@@ -146,6 +157,9 @@ public class RemoteServer {
         boolean hasBundledWeb = getClass().getResource("/web/index.html") != null;
 
         Javalin app = Javalin.create(cfg -> {
+            // 访问日志：Javalin 自带的 http 请求日志（响应完成时回调，含耗时）
+            cfg.requestLogger.http((ctx, ms) ->
+                    log("%s %s -> %s (%sms)", ctx.method(), ctx.path(), ctx.status(), ms == null ? "?" : String.format("%.0f", ms)));
             if (hasBundledWeb) {
                 cfg.staticFiles.add(s -> {
                     s.directory = "/web";
@@ -195,6 +209,7 @@ public class RemoteServer {
                             "session", sessionId,
                             "cwd", System.getProperty("user.dir")
                     ));
+                    log("SSE 连接建立 session=%s lastEventId=%s", sessionId, ctx.header("Last-Event-ID"));
 
                     // 15 秒一次心跳；写失败即视为客户端断开
                     try {
@@ -205,6 +220,7 @@ public class RemoteServer {
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
+                    log("SSE 连接断开 session=%s", sessionId);
                 })
                 .get("/sessions", ctx -> ctx.json(sessionList()))
                 // 新建会话：清空对话，换新的 sessionId 与事件总线（尚未落盘，发第一条消息后才有文件）
@@ -214,6 +230,7 @@ public class RemoteServer {
                         return;
                     }
                     resetSession(SessionManager.newId(), null);
+                    log("新建会话 %s", sessionId);
                     ctx.json(Map.of("sessionId", sessionId, "seq", hub.latestSeq()));
                 })
                 // 切换/恢复历史会话：从磁盘重建对话，并把历史消息灌进新总线供前端回放
@@ -229,7 +246,9 @@ public class RemoteServer {
                             ctx.status(404).json(Map.of("error", "unknown_session"));
                             return;
                         }
+                        String previous = sessionId;
                         switchToSession(target, messages);
+                        log("切换会话 %s -> %s（回放 %d 条）", previous, sessionId, messages.size());
                     }
                     ctx.json(Map.of("sessionId", sessionId, "seq", hub.latestSeq()));
                 })
@@ -265,6 +284,7 @@ public class RemoteServer {
                     String response = body.get("response") instanceof String s ? s : "";
                     String feedback = body.get("feedback") instanceof String f ? f : "";
                     boolean settled = approvals.settlePermission(id, toReply(response, feedback));
+                    log("审批答复 %s -> %s（%s）", id, response, settled ? "已生效" : "已结算过");
                     if (!settled) {
                         // 契约：重复/迟到的判定返回 409，不重新弹审批
                         ctx.status(409).json(Map.of("error", "already_settled"));
@@ -558,6 +578,8 @@ public class RemoteServer {
 
         streaming = true;
         streamThread = Thread.currentThread();
+        long startedAt = System.currentTimeMillis();
+        log("用户消息 session=%s 长度=%d", sessionId, content.length());
         String workDir = System.getProperty("user.dir");
         SessionManager.saveMessage(workDir, sessionId, "user", content);
         conversation.addUserMessage(content);
@@ -578,6 +600,8 @@ public class RemoteServer {
             streaming = false;
             streamThread = null;
             agentQueue = null;
+            log("回合结束 session=%s 用时=%.1fs", sessionId,
+                    (System.currentTimeMillis() - startedAt) / 1000.0);
         }
     }
 
@@ -889,6 +913,7 @@ public class RemoteServer {
                     // 前端自行处理 thinking 完成状态
                 }
                 case AgentEvent.ToolUseEvent e -> {
+                    log("工具调用 %s id=%s", e.toolName(), e.toolId());
                     broadcast(Map.of("type", "tool_use", "data", Map.of(
                             "toolId", e.toolId(),
                             "toolName", e.toolName(),
@@ -902,6 +927,7 @@ public class RemoteServer {
                                 Map.of("text", streamBuf.toString())));
                         streamBuf.setLength(0);
                     }
+                    log("工具%s %s 用时=%.2fs", e.isError() ? "失败" : "完成", e.toolName(), e.elapsed());
                     broadcast(Map.of("type", "tool_result", "data", Map.of(
                             "toolId", e.toolId(),
                             "toolName", e.toolName(),
@@ -913,6 +939,7 @@ public class RemoteServer {
                 case AgentEvent.PermissionRequestEvent e -> {
                     // opt-in 才广播：id 生命周期归 ApprovalRegistry（events.md §6）
                     String id = approvals.registerPermission(e.toolName(), e.description(), e.future());
+                    log("审批请求 %s 工具=%s 说明=%s", id, e.toolName(), e.description());
                     broadcast(Map.of("type", "permission_request", "data", Map.of(
                             "id", id,
                             "toolName", e.toolName(),
@@ -921,6 +948,7 @@ public class RemoteServer {
                 }
                 case AgentEvent.AskUserRequestEvent e -> {
                     String id = approvals.registerQuestion(e.questions(), e.future());
+                    log("追问请求 %s 问题数=%d", id, e.questions().size());
                     // 将 Question 转换为前端可解析的 JSON 结构
                     var questions = e.questions().stream().map(q -> Map.of(
                             "question", q.text() != null ? q.text() : "",
@@ -968,6 +996,7 @@ public class RemoteServer {
                         streamBuf.setLength(0);
                     }
                     double elapsed = (System.currentTimeMillis() - startTime) / 1000.0;
+                    log("LoopComplete turns=%d 用时=%.1fs", e.totalTurns(), elapsed);
                     broadcast(Map.of("type", "loop_complete", "data", Map.of(
                             "totalTurns", e.totalTurns(),
                             "elapsed", elapsed
@@ -981,6 +1010,7 @@ public class RemoteServer {
                     )));
                 }
                 case AgentEvent.ErrorEvent e -> {
+                    log("Agent 错误：%s", e.message());
                     broadcast(Map.of("type", "error", "data", Map.of("message", e.message())));
                 }
                 case AgentEvent.CompactEvent e -> {
@@ -1003,7 +1033,8 @@ public class RemoteServer {
     /** 处理前端权限按钮的回复 */
     private void handlePermissionResponse(String id, String response, String feedback) {
         // 反馈只在拒绝时有意义，允许时忽略；未知/重复 id 静默忽略
-        approvals.settlePermission(id, toReply(response, feedback));
+        boolean settled = approvals.settlePermission(id, toReply(response, feedback));
+        log("审批答复(WS) %s -> %s（%s）", id, response, settled ? "已生效" : "已结算过");
     }
 
     /** 把线上响应字符串映射成 {@link PermissionReply}。 */

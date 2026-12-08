@@ -34,6 +34,7 @@
   8. **AC4 `Stream timeout`**：`consumeAgentEvents` 在审批挂起时 30 秒 poll 超时直接发 error；改为审批未决则继续等。
   9. **AC5 黑屏根因**：`ask_user` 的 options 发的是 `{label,description}` 对象，`QuestionCard` 当字符串渲染 → React 抛 "Objects are not valid as a React child" → 白屏。后端改发 `label` 字符串，前端加 ErrorBoundary。
 - **多会话已补**：`GET/POST /sessions`、`POST /sessions/{id}/activate`，侧栏「＋ 新会话」+ 点击切换，切换时回放 user/assistant 文本（工具块暂不回放）。
+- **日志**：`RemoteServer` 自带控制台日志（`log()`，前缀 `[HH:mm:ss]`）——访问日志（Javalin `requestLogger`，含 status/耗时）、SSE 建连/断开、用户消息/回合结束、工具调用/结果、审批请求/答复、LoopComplete、Agent 错误、会话新建/切换。项目依赖 `slf4j-nop`，Javalin/Jetty 自己的 slf4j 日志被丢弃；要看它们需换 `slf4j-simple`（要用户同意）。
 - **打包陷阱**：`shadowJar` 不依赖 `npm run build`，改前端后必须先 `npm run build` 再打包。
 - **下一步**：用户按 checklist "每项发什么话" 复测 AC1–AC9（重点 AC1 第 4 步、AC4 卡片态、AC5 重连后发消息、AC8 `?seed=1000`）→ 填结果 → 阶段 2（Electron 壳）规划。
 
