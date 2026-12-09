@@ -104,7 +104,9 @@ async function startBackend(): Promise<void> {
     const port = await pickPort();
     const token = newToken();
     const plan = buildSpawnPlan({ jarPath: jarPath(), port, token });
-    const cwd = config.lastProject && existsSync(config.lastProject) ? config.lastProject : app.getPath('home');
+    // 开发态默认用仓库根目录（里面有 .mewcode/config.yaml）；打包后优先上次项目，其次用户主目录。
+    const fallbackProject = app.isPackaged ? app.getPath('home') : join(app.getAppPath(), '..');
+    const cwd = config.lastProject && existsSync(config.lastProject) ? config.lastProject : fallbackProject;
     logLine('backend', `spawn port=${port} jar=${jarPath()} cwd=${cwd}`);
 
     const child = spawn(javaPath(), plan.args, {
