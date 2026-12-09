@@ -22,7 +22,8 @@
 阶段 2（Electron 壳）**执行中**：Task 1–6 已完成并提交（脚手架、端口、令牌注入、后端启动/就绪/回收；desktop 13 tests、tsc 0、后端全量绿、真 jar 令牌与 Origin/CSP 实测通过）。下一步 Task 7（主窗口、单实例、菜单托盘）。
 
 - 分支 `feat/m2-electron`（从 `feat/m1-web` 切出），阶段 2 文档已批准。
-- 关键环境限制：本会话沙箱 shell 起不了 GUI（Electron 进程立即退出、`--version` 无输出），且会话带 `ELECTRON_RUN_AS_NODE=1`（会让 `npx electron .` 以 Node 模式跑）。Task 7+ 的窗口/托盘/单实例/安装包验收必须由用户在正常桌面会话跑 `cd desktop; npm run dev`；纯逻辑继续 vitest。
+- 关键环境限制：本机 Electron 38 的 Chromium 沙箱起不来（`GPU process launch failed: error_code=18` → `FATAL GPU process isn't usable`，退出码 `-2147483645`=0x80000003）；**最小 hello-world 同样复现**，与业务代码无关。绕法：真实命令行带 `--no-sandbox`（已写进 `desktop/package.json` 的 `dev` 脚本）。不带这个参数时进程在 C++ 层直接退出，`main.log` 不会留下记录。
+- 沙箱 shell 起不了 GUI（Electron 进程立即退出、`--version` 无输出）；Task 7+ 的窗口/托盘/单实例/安装包验收必须由用户在正常桌面会话跑 `cd desktop; npm run dev`；纯逻辑继续 vitest。
 - Electron 二进制下载需镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（GitHub 直连 ECONNRESET，已实测）。
 
 - 分支 `feat/m1-web`，Task 1–32 全部提交，工作区干净。
