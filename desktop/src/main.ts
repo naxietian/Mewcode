@@ -34,6 +34,7 @@ app.disableHardwareAcceleration();
 // 可用 MEWCODE_GPU_SWITCHES 覆盖（逗号分隔的 Chromium 开关，调试不同机器用）。
 const gpuSwitches = (process.env.MEWCODE_GPU_SWITCHES ?? 'disable-gpu,disable-gpu-compositing').split(',').filter(Boolean);
 for (const name of gpuSwitches) app.commandLine.appendSwitch(name);
+logLine('main', `boot switches=${gpuSwitches.join('|')} runAsNode=${process.env.ELECTRON_RUN_AS_NODE ?? ''} argv=${process.argv.slice(1).join(' ')}`);
 
 // 启动早期崩溃也要留痕：主进程异常先写日志再退出。
 process.on('uncaughtException', (e) => {
@@ -48,6 +49,7 @@ process.on('uncaughtException', (e) => {
 });
 
 const single = app.requestSingleInstanceLock();
+logLine('main', `single=${single}`);
 if (!single) {
   // 第二个实例直接退出，否则它也会继续走 whenReady 再起一个后端。
   app.exit(0);
@@ -237,8 +239,8 @@ async function shutdown(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  logLine('main', 'ready');
   config = loadConfig();
-  logLine('main', `gpu switches=${gpuSwitches.join('|')} argv=${process.argv.slice(1).join(' ')}`);
   registerIpc({
     selectProject: async () => {
       const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
