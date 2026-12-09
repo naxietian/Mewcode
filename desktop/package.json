@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "dev": "npm run build && electron . --no-sandbox",
+    "dev": "npm run build && node scripts/dev.js",
     "dist": "npm run build && electron-builder --win nsis"
   },
   "devDependencies": {
