@@ -37,7 +37,8 @@ app.commandLine.appendSwitch('in-process-gpu');
 
 const single = app.requestSingleInstanceLock();
 if (!single) {
-  app.quit();
+  // 第二个实例直接退出，否则它也会继续走 whenReady 再起一个后端。
+  app.exit(0);
 }
 
 app.on('second-instance', () => {
@@ -151,6 +152,10 @@ async function startBackend(): Promise<void> {
       onStateChange: (state) => saveConfig({ ...config, window: state }),
       onExternal: (target) => void shell.openExternal(target),
     });
+    logLine('main', `window created url=${url}`);
+    mainWindow.once('show', () => logLine('main', 'window shown'));
+    mainWindow.webContents.on('did-finish-load', () => logLine('main', 'page loaded'));
+    mainWindow.webContents.on('did-fail-load', (_e, code, desc) => logLine('main', `page failed ${code} ${desc}`));
   } catch (e) {
     const raw = e instanceof Error ? e.message : String(e);
     const message = stderrTail ? `${raw}\n\n后端 stderr：\n${stderrTail}` : raw;

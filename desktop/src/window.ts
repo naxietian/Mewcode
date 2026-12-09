@@ -16,7 +16,8 @@ export function createWindow(url: string, state: WindowState, deps: WindowDeps):
     ...bounds,
     minWidth: 960,
     minHeight: 600,
-    show: false,
+    // 先显示窗口再等页面：禁用 GPU 的环境里 ready-to-show 偶尔不触发，不能拿它当显示条件。
+    show: true,
     backgroundColor: '#1a1b1e',
     title: 'mewcode',
     webPreferences: {
@@ -30,7 +31,9 @@ export function createWindow(url: string, state: WindowState, deps: WindowDeps):
   });
 
   if (state.maximized) win.maximize();
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    if (!win.isVisible()) win.show();
+  });
 
   win.webContents.setWindowOpenHandler(({ url: target }) => {
     deps.onExternal(target);
