@@ -51,6 +51,7 @@ import com.mewcode.remote.protocol.ApprovalRegistry;
 import com.mewcode.remote.protocol.EventCodec;
 import com.mewcode.remote.protocol.EventEnvelope;
 import com.mewcode.remote.protocol.JavalinSseSink;
+import com.mewcode.remote.protocol.OriginPolicy;
 import com.mewcode.remote.protocol.ServletSseSink;
 import com.mewcode.remote.protocol.ServerToken;
 import com.mewcode.remote.protocol.SseHub;
@@ -95,7 +96,7 @@ public class RemoteServer {
      * 只在进程内有效；重启后回退到磁盘消息回放。
      */
     private final Map<String, List<EventEnvelope>> sessionBuffers = new ConcurrentHashMap<>();
-    private final ServerToken serverToken = new ServerToken();
+    private final ServerToken serverToken = ServerToken.fromEnvironment();
 
     // ── Agent 核心组件 ────────────────────────────────────────────────
     private Agent agent;
@@ -176,6 +177,14 @@ public class RemoteServer {
         })
                 // 除静态页与健康检查外，一律要 Bearer 令牌（transport.md §7）
                 .before(ctx -> {
+                    // 只接受本机页面：浏览器扩展/远程网页即使拿到令牌也会被 Origin 拦下
+                    if (!OriginPolicy.isAllowed(ctx.header("Origin"), ctx.header("Host"))) {
+                        throw new HttpResponseException(403, "forbidden origin");
+                    }
+                    ctx.header("Content-Security-Policy",
+                            "default-src 'self'; img-src 'self' data:; "
+                                    + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+                                    + "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*");
                     String path = ctx.path();
                     if (path.equals("/") || path.equals("/index.html") || path.equals("/healthz")
                             || path.startsWith("/assets/")) {

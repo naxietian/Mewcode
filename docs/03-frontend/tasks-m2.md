@@ -6,12 +6,12 @@
 
 | # | 任务 | 文件（建/改） | 验证 | 状态 |
 |---|---|---|---|---|
-| 1 | `desktop/` 脚手架（TS + Vitest） | `desktop/package.json`、`tsconfig.json`、`src/main.ts`（空壳）、`test/config.test.ts` | `npm --prefix desktop test` 绿 | ☐ |
-| 2 | 空闲端口选择器 | `src/backend.ts`（`pickPort`） | 单测：返回 1–65535；占用时重试一次 | ☐ |
-| 3 | 令牌注入：后端 `MEWCODE_REMOTE_TOKEN` | `src/backend.ts`（`newToken`）、`RemoteServer`/`ServerToken` | 单测 + 手工：启动日志里是注入的令牌 | ☐ |
-| 4 | 后端启动器（args/env/cwd/日志） | `src/backend.ts`、`src/paths.ts` | 单测：`buildArgs` 正确；日志文件生成 | ☐ |
-| 5 | 就绪等待（healthz/子进程退出/超时） | `src/backend.ts`（`waitHealthy`） | 单测：200→ready、提前退出→抛错、15s→超时 | ☐ |
-| 6 | 退出回收（SIGTERM→kill，Windows 树杀） | `src/backend.ts`（`stop`） | 单测 + 手工：关闭后无 `java.exe`/端口残留 | ☐ |
+| 1 | `desktop/` 脚手架（TS + Vitest） | `desktop/package.json`、`tsconfig.json`、`src/main.ts`（空壳）、`test/config.test.ts` | `npm --prefix desktop test` 绿 | ☑ |
+| 2 | 空闲端口选择器 | `src/backend.ts`（`pickPort`） | 单测：返回 1–65535；占用时重试一次 | ☑ |
+| 3 | 令牌注入：后端 `MEWCODE_REMOTE_TOKEN` | `src/backend.ts`（`newToken`）、`RemoteServer`/`ServerToken` | 单测 + 手工：启动日志里是注入的令牌 | ☑ |
+| 4 | 后端启动器（args/env/cwd/日志） | `src/backend.ts`、`src/paths.ts` | 单测：`buildArgs` 正确；日志文件生成 | ☑（路径函数并入 `main.ts`，未单建 `paths.ts`） |
+| 5 | 就绪等待（healthz/子进程退出/超时） | `src/backend.ts`（`waitHealthy`） | 单测：200→ready、提前退出→抛错、15s→超时 | ☑ |
+| 6 | 退出回收（SIGTERM→kill，Windows 树杀） | `src/backend.ts`（`stop`） | 单测 + 手工：关闭后无 `java.exe`/端口残留 | ☑（单测；手工待窗体验证） |
 | 7 | 主窗口（尺寸/标题/外链/`window.open`） | `src/window.ts`、`src/main.ts` | 手工：外链走系统浏览器；弹窗被拦 | ☐ |
 | 8 | 单实例锁与第二实例聚焦 | `src/main.ts` | 手工：二次启动只聚焦已有窗口 | ☐ |
 | 9 | 菜单与托盘 | `src/menu.ts`、`src/tray.ts` | 手工：打开项目/重载/日志/退出四项可用 | ☐ |
@@ -36,6 +36,13 @@
 - `shadowJar` 不依赖 `npm run build`：先 `cd frontend; npm run build` 再 `gradlew shadowJar`
 - `electron-builder` 的 `extraResources` 只拷产物：`frontend/dist` 已在 jar 的 `web/` 里，不要重复拷
 - 用户环境是中国大陆网络：`npm install electron` 可能慢，先确认镜像；失败就记录在 `00-progress.md`，不反复重试
+
+## 执行偏差（写代码时发现，不改契约）
+
+- Task 4 的 `src/paths.ts` 并入 `main.ts`（`jarPath()` / `javaPath()`），少一个文件不多一层。
+- 首次 `npm install` 时 Electron 二进制从 GitHub 下载失败（`ECONNRESET`）；用 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 重装成功（38.8.6）。
+- 本机 DSH 会话带 `ELECTRON_RUN_AS_NODE=1`，会让 `npx electron .` 以 Node 模式运行（`app` undefined）。正常终端没有这个变量；若遇到，先 `Remove-Item Env:ELECTRON_RUN_AS_NODE`。
+- 本会话的沙箱 shell 起不了 GUI（Electron 进程立即退出且无输出）；Task 7+ 的窗口/托盘/单实例需用户在正常桌面会话手工验，纯逻辑继续走 vitest。
 
 ## 不许做的事
 

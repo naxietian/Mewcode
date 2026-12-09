@@ -1,0 +1,21 @@
+{
+  "name": "mewcode-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "mewcode Electron 壳：进程管理、窗口、托盘、单实例（数据面仍走本地 HTTP）",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^38.0.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.4"
+  }
+}

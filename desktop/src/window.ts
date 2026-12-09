@@ -1,0 +1,77 @@
+import { BrowserWindow, screen, shell } from 'electron';
+import { join } from 'node:path';
+import type { WindowState } from './config';
+
+export interface WindowDeps {
+  preloadPath: string;
+  onStateChange: (state: WindowState) => void;
+  /** 外链一律交给系统浏览器；窗口内不允许开新窗。 */
+  onExternal: (url: string) => void;
+}
+
+/** 按持久化几何建窗；坐标落在屏幕外（换显示器后）就回退居中。 */
+export function createWindow(url: string, state: WindowState, deps: WindowDeps): BrowserWindow {
+  const bounds = restoreBounds(state);
+  const win = new BrowserWindow({
+    ...bounds,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    backgroundColor: '#1a1b1e',
+    title: 'mewcode',
+    webPreferences: {
+      preload: deps.preloadPath,
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: false,
+    },
+  });
+
+  if (state.maximized) win.maximize();
+  win.once('ready-to-show', () => win.show());
+
+  win.webContents.setWindowOpenHandler(({ url: target }) => {
+    deps.onExternal(target);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, target) => {
+    // 只允许留在本机后端页面；其他地址交给系统浏览器
+    if (!target.startsWith('http://127.0.0.1:')) {
+      event.preventDefault();
+      deps.onExternal(target);
+    }
+  });
+
+  let timer: NodeJS.Timeout | null = null;
+  const report = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (win.isDestroyed()) return;
+      deps.onStateChange({
+        ...win.getNormalBounds(),
+        maximized: win.isMaximized(),
+      });
+    }, 500);
+  };
+  win.on('resize', report);
+  win.on('move', report);
+  win.on('maximize', report);
+  win.on('unmaximize', report);
+
+  void win.loadURL(url);
+  return win;
+}
+
+/** 保存的窗口位置必须与某块屏幕相交，否则居中，避免窗口"消失"。 */
+export function restoreBounds(state: WindowState): { width: number; height: number; x?: number; y?: number } {
+  const width = Math.max(960, Math.round(state.width));
+  const height = Math.max(600, Math.round(state.height));
+  if (state.x === undefined || state.y === undefined) return { width, height };
+  const visible = screen.getAllDisplays().some((d) => {
+    const b = d.workArea;
+    return state.x! < b.x + b.width - 80 && state.x! + width > b.x + 80 && state.y! < b.y + b.height - 80 && state.y! + height > b.y + 80;
+  });
+  return visible ? { width, height, x: Math.round(state.x), y: Math.round(state.y) } : { width, height };
+}

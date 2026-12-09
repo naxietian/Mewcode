@@ -20,6 +20,17 @@ class ServerTokenTest {
     }
 
     @Test
+    void explicitTokenWinsOverRandom() {
+        ServerToken token = new ServerToken("  feedfacefeedfacefeedfacefeedface  ");
+        assertTrue(token.matches("feedfacefeedfacefeedfacefeedface"));
+    }
+
+    @Test
+    void blankExplicitTokenFallsBackToRandom() {
+        assertTrue(new ServerToken("  ").value().matches("[0-9a-f]{32}"));
+    }
+
+    @Test
     void matchesOnlyTheExactToken() {
         ServerToken token = new ServerToken();
 

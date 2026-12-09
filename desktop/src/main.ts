@@ -1,0 +1,254 @@
+/**
+ * 主进程：单实例 → 读配置 → 起后端（空闲端口 + 注入令牌）→ 等 /healthz → 开会话窗口。
+ * 退出时先关后端再退；静态页与数据面都来自本机 jar，壳不碰协议。
+ */
+import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { backendUrl, buildSpawnPlan, newToken, pickPort, stopBackend, waitHealthy } from './backend';
+import { DEFAULT_CONFIG, type DesktopConfig, mergeConfig, normalizeRecent } from './config';
+import { createWindow } from './window';
+import { buildMenu } from './menu';
+import { createTray } from './tray';
+import { registerIpc } from './ipc';
+
+interface Backend {
+  child: ChildProcess | null;
+  port: number;
+  token: string;
+  url: string;
+  starting: boolean;
+}
+
+const backend: Backend = { child: null, port: 0, token: '', url: '', starting: false };
+let config: DesktopConfig = { ...DEFAULT_CONFIG };
+let mainWindow: BrowserWindow | null = null;
+let tray: Electron.Tray | null = null;
+let quitting = false;
+
+const single = app.requestSingleInstanceLock();
+if (!single) {
+  app.quit();
+}
+
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+});
+
+function userData(...parts: string[]): string {
+  return join(app.getPath('userData'), ...parts);
+}
+
+function logsDir(): string {
+  const dir = userData('logs');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function logLine(scope: string, text: string): void {
+  try {
+    appendFileSync(userData('logs', `${scope}.log`), `${new Date().toISOString()} ${text}\n`);
+  } catch {
+    /* 日志失败不影响主流程 */
+  }
+}
+
+function loadConfig(): DesktopConfig {
+  try {
+    return mergeConfig(JSON.parse(readFileSync(userData('config.json'), 'utf8')));
+  } catch {
+    return { ...DEFAULT_CONFIG };
+  }
+}
+
+function saveConfig(next: DesktopConfig): void {
+  config = next;
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true });
+    writeFileSync(userData('config.json'), JSON.stringify(next, null, 2), 'utf8');
+  } catch {
+    /* 写配置失败不致命 */
+  }
+}
+
+function jarPath(): string {
+  const dev = join(app.getAppPath(), '..', 'build', 'libs', 'mewcode.jar');
+  return app.isPackaged ? join(process.resourcesPath, 'mewcode.jar') : dev;
+}
+
+/** 打包后优先用 jlink 出来的精简 JRE；开发态用 PATH 里的 java。 */
+function javaPath(): string {
+  const bundled = join(process.resourcesPath, 'runtime', 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+  return app.isPackaged && existsSync(bundled) ? bundled : (process.env.MEWCODE_JAVA || 'java');
+}
+
+async function startBackend(): Promise<void> {
+  if (backend.starting) return;
+  backend.starting = true;
+  try {
+    const port = await pickPort();
+    const token = newToken();
+    const plan = buildSpawnPlan({ jarPath: jarPath(), port, token });
+    const cwd = config.lastProject && existsSync(config.lastProject) ? config.lastProject : app.getPath('home');
+    logLine('backend', `spawn port=${port} jar=${jarPath()} cwd=${cwd}`);
+
+    const child = spawn(javaPath(), plan.args, {
+      cwd,
+      env: plan.env,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    backend.child = child;
+    backend.port = port;
+    backend.token = token;
+    backend.url = backendUrl(port);
+    child.stdout?.on('data', (b: Buffer) => logLine('backend', b.toString('utf8').trimEnd()));
+    child.stderr?.on('data', (b: Buffer) => logLine('backend', b.toString('utf8').trimEnd()));
+
+    await waitHealthy(backend.url, {
+      timeoutMs: 20_000,
+      isAlive: () => child.exitCode === null,
+    });
+
+    child.on('exit', (code, signal) => {
+      logLine('backend', `exit code=${code} signal=${signal}`);
+      if (!quitting && mainWindow) void offerRestart(code);
+    });
+
+    const url = `${backend.url}/?token=${token}`;
+    if (mainWindow) {
+      await mainWindow.loadURL(url);
+      return;
+    }
+    mainWindow = createWindow(url, config.window, {
+      preloadPath: join(__dirname, 'preload.js'),
+      onStateChange: (state) => saveConfig({ ...config, window: state }),
+      onExternal: (target) => void shell.openExternal(target),
+    });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    logLine('main', `backend failed: ${message}`);
+    if (mainWindow) {
+      await dialog.showMessageBox(mainWindow, {
+        type: 'error',
+        title: '后端启动失败',
+        message,
+        detail: `日志：${userData('logs', 'backend.log')}`,
+        buttons: ['重试', '打开日志', '退出'],
+        defaultId: 0,
+        cancelId: 2,
+      }).then((r) => {
+        if (r.response === 0) void startBackend();
+        else if (r.response === 1) void shell.openPath(userData('logs', 'backend.log'));
+        else app.quit();
+      });
+    } else {
+      dialog.showErrorBox('后端启动失败', message);
+    }
+  } finally {
+    backend.starting = false;
+  }
+}
+
+async function offerRestart(code: number | null): Promise<void> {
+  if (!mainWindow || quitting) return;
+  const r = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: '后端已停止',
+    message: `后端进程退出（code=${code ?? '?'}）`,
+    detail: '可以重启后端继续，日志在 ' + userData('logs', 'backend.log'),
+    buttons: ['重启后端', '打开日志', '退出'],
+    defaultId: 0,
+    cancelId: 2,
+  });
+  if (r.response === 0) void startBackend();
+  else if (r.response === 1) void shell.openPath(userData('logs', 'backend.log'));
+  else app.quit();
+}
+
+/** 切换项目目录：更新最近项目并重启后端（cwd 变了，会话/工作区都要重来）。 */
+export async function switchProject(dir: string): Promise<void> {
+  saveConfig({
+    ...config,
+    lastProject: dir,
+    recentProjects: normalizeRecent(config.recentProjects, dir),
+  });
+  await restartBackend();
+}
+
+export async function restartBackend(): Promise<void> {
+  await stopBackend(backend.child ?? {});
+  backend.child = null;
+  await startBackend();
+}
+
+async function shutdown(): Promise<void> {
+  quitting = true;
+  try {
+    await stopBackend(backend.child ?? {});
+  } finally {
+    backend.child = null;
+    app.quit();
+  }
+}
+
+app.whenReady().then(async () => {
+  config = loadConfig();
+  registerIpc({
+    selectProject: async () => {
+      const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
+        title: '选择项目目录',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (!r.canceled && r.filePaths[0]) await switchProject(r.filePaths[0]);
+    },
+    switchProject,
+    recentProjects: () => config.recentProjects,
+    openLogs: () => void shell.openPath(userData('logs')),
+    getUrl: () => backend.url,
+  });
+
+  MenuSet();
+  await startBackend();
+
+  tray = createTray({
+    show: () => mainWindow?.show(),
+    quit: () => void shutdown(),
+  });
+
+  app.on('activate', () => {
+    if (mainWindow) mainWindow.show();
+    else void startBackend();
+  });
+});
+
+function MenuSet(): void {
+  const menu = buildMenu({
+    onSelectProject: async () => {
+      const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
+        title: '选择项目目录',
+        properties: ['openDirectory'],
+      });
+      if (!r.canceled && r.filePaths[0]) await switchProject(r.filePaths[0]);
+    },
+    onRestartBackend: () => void restartBackend(),
+    onOpenLogs: () => void shell.openPath(userData('logs')),
+    onQuit: () => void shutdown(),
+  });
+  Menu.setApplicationMenu(menu);
+}
+
+app.on('before-quit', (event) => {
+  if (quitting) return;
+  event.preventDefault();
+  void shutdown();
+});
+
+app.on('window-all-closed', () => {
+  // 留在托盘，不退出；只有菜单/托盘"退出"才真正结束（AC-E7）
+});

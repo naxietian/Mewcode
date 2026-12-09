@@ -19,7 +19,11 @@
 
 ## 当前阶段
 
-阶段 1（浏览器闭环）**已完成**：手工 AC1–AC9 用户全部通过（2026-12-09 19:0x）；自动 7/7、前端 79 passed、真实服务冒烟通过。阶段 2（Electron 壳）计划已产出，**等待用户批准**后开工。
+阶段 2（Electron 壳）**执行中**：Task 1–6 已完成并提交（脚手架、端口、令牌注入、后端启动/就绪/回收；desktop 13 tests、tsc 0、后端全量绿、真 jar 令牌与 Origin/CSP 实测通过）。下一步 Task 7（主窗口、单实例、菜单托盘）。
+
+- 分支 `feat/m2-electron`（从 `feat/m1-web` 切出），阶段 2 文档已批准。
+- 关键环境限制：本会话沙箱 shell 起不了 GUI（Electron 进程立即退出、`--version` 无输出），且会话带 `ELECTRON_RUN_AS_NODE=1`（会让 `npx electron .` 以 Node 模式跑）。Task 7+ 的窗口/托盘/单实例/安装包验收必须由用户在正常桌面会话跑 `cd desktop; npm run dev`；纯逻辑继续 vitest。
+- Electron 二进制下载需镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（GitHub 直连 ECONNRESET，已实测）。
 
 - 分支 `feat/m1-web`，Task 1–32 全部提交，工作区干净。
 - 阶段 2 文档：`docs/03-frontend/plan-m2-electron.md`、`tasks-m2.md`、`checklist-m2.md`（待批）。
