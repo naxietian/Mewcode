@@ -166,7 +166,8 @@ async function startBackend(): Promise<void> {
     });
 
     await waitHealthy(backend.url, {
-      timeoutMs: 20_000,
+      // 冷启动要加载配置和 MCP 服务器；机器忙或有旧实例占着会话库时会明显变慢。
+      timeoutMs: 60_000,
       isAlive: () => child.exitCode === null && !spawnError,
     });
 
