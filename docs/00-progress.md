@@ -19,11 +19,12 @@
 
 ## 当前阶段
 
-阶段 1（浏览器闭环）**代码与自动验收已完成**（2026-12-09 15:43，自动 7/7、前端 79 passed），**手工只剩 AC5/AC6 需用新 jar 再复测**，见 `docs/03-frontend/checklist-v1.md`。
+阶段 1（浏览器闭环）**已完成**：手工 AC1–AC9 用户全部通过（2026-12-09 19:0x）；自动 7/7、前端 79 passed、真实服务冒烟通过。阶段 2（Electron 壳）计划已产出，**等待用户批准**后开工。
 
 - 分支 `feat/m1-web`，Task 1–32 全部提交，工作区干净。
+- 阶段 2 文档：`docs/03-frontend/plan-m2-electron.md`、`tasks-m2.md`、`checklist-m2.md`（待批）。
 - 2026-12-09 第六轮修复（AC5/AC6 复测）：① WS 上行帧漏了 `data` 层，`ask_user_response` 从未进入后端处理（按钮灰但模型收不到）→ 改为 `{type, data:{id, answers}}`，真实服务冒烟确认 `tool_result` 收到答案、模型继续；② OpenAI 兼容流 usage-only chunk 在 finish chunk 之后，`Agent` 见 0 值 `StreamEnd` 就退出导致用量恒 0 → 客户端暂存 stopReason、等 usage/`[DONE]` 合成唯一 StreamEnd，冒烟 `inputTokens=6295/outputTokens=3`。
-- `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-08 21:15，最新一轮）：前端 **72** passed、1000 块渲染 777ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=27 latest=27。
+- `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-09 15:43，最新一轮）：前端 **79** passed、1000 块渲染 772ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=40 latest=40。
 - 三轮修复的真问题：
   1. Javalin `SseHandler` 回调返回即关连接 → `ServletSseSink`。
   2. `EventRingBuffer.covers()` 把"客户端 seq 领先"误判为可补发 → 改为不可补发，触发 `resync_required`。
@@ -34,10 +35,10 @@
   7. **AC3 全部命令执行失败**：`BashTool` 硬编码 `bash -c`，Windows 上落到 WSL 入口（缺 `/bin/bash`）。新增 `tool/impl/ShellResolver`：优先 Git Bash、退回 `powershell.exe -NoProfile -Command`、`MEWCODE_SHELL` 可覆盖；实测 `echo mewcode-ok` 返回原文。
   8. **AC4 `Stream timeout`**：`consumeAgentEvents` 在审批挂起时 30 秒 poll 超时直接发 error；改为审批未决则继续等。
   9. **AC5 黑屏根因**：`ask_user` 的 options 发的是 `{label,description}` 对象，`QuestionCard` 当字符串渲染 → React 抛 "Objects are not valid as a React child" → 白屏。后端改发 `label` 字符串，前端加 ErrorBoundary。
-- **多会话已补**：`GET/POST /sessions`、`POST /sessions/{id}/activate`，侧栏「＋ 新会话」+ 点击切换，切换时回放 user/assistant 文本（工具块暂不回放）。
+- **多会话**：新建/切换/工具块回放已补（事件缓冲 + 磁盘工具链回放）；生成中切换返回 409，前端回退选中项。
 - **日志**：`RemoteServer` 自带控制台日志（`log()`，前缀 `[HH:mm:ss]`）——访问日志（Javalin `requestLogger`，含 status/耗时）、SSE 建连/断开、用户消息/回合结束、工具调用/结果、审批请求/答复、LoopComplete、Agent 错误、会话新建/切换。项目依赖 `slf4j-nop`，Javalin/Jetty 自己的 slf4j 日志被丢弃；要看它们需换 `slf4j-simple`（要用户同意）。
 - **打包陷阱**：`shadowJar` 不依赖 `npm run build`，改前端后必须先 `npm run build` 再打包。
-- **下一步**：用户用 15:43 的 jar 复测 AC5（提交后模型应继续说话、刷新后按钮灰）与 AC6（用量应为非 0）→ 全过后进入阶段 2（Electron 壳）规划。
+- **下一步**：用户审阅 `plan-m2-electron.md` + `tasks-m2.md`；批准后从 Task 1（`desktop/` 脚手架）开始。
 
 ## 已冻结的决策（改动须写 ADR，不得直接改）
 
