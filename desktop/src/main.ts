@@ -27,6 +27,11 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Electron.Tray | null = null;
 let quitting = false;
 
+// 虚拟机和远程桌面里 GPU 进程常拉不起来（error_code=18 → FATAL 直接退出）。
+// 这个界面不需要 GPU，启动前统一关硬件加速，走软件渲染。
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-gpu');
+
 const single = app.requestSingleInstanceLock();
 if (!single) {
   app.quit();
