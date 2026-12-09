@@ -27,6 +27,16 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Electron.Tray | null = null;
 let quitting = false;
 
+// 用户目录用 LOCALAPPDATA：现场的 %APPDATA%\mewcode-desktop 上出现过
+// "Lock file can not be created! Error code: 5"（Roaming 被 Defender/同步工具锁住时常见），
+// 会把单实例锁和日志一起搞死。Local 只在本机，避开同步目录。
+const userDataRoot = process.env.LOCALAPPDATA ?? join(process.env.TEMP ?? '.', 'mewcode-desktop-data');
+try {
+  app.setPath('userData', join(userDataRoot, 'mewcode-desktop'));
+} catch {
+  /* 保持默认 */
+}
+
 // 虚拟机和远程桌面里 GPU 进程常拉不起来（error_code=18 → FATAL 直接退出）。
 // 这个界面不需要 GPU，启动前统一关硬件加速，走软件渲染。
 app.disableHardwareAcceleration();
@@ -74,11 +84,18 @@ function logsDir(): string {
 }
 
 function logLine(scope: string, text: string): void {
+  const line = `${new Date().toISOString()} ${text}\n`;
   try {
     mkdirSync(logsDir(), { recursive: true });
-    appendFileSync(userData('logs', `${scope}.log`), `${new Date().toISOString()} ${text}\n`);
+    appendFileSync(userData('logs', `${scope}.log`), line);
   } catch {
     /* 日志失败不影响主流程 */
+  }
+  // 双写临时目录：用户目录不可写时，这是唯一能证明"JS 到底跑到哪"的痕迹。
+  try {
+    appendFileSync(join(process.env.TEMP ?? '.', 'mewcode-desktop-boot.log'), line);
+  } catch {
+    /* ignore */
   }
 }
 

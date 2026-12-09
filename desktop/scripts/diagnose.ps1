@@ -25,9 +25,12 @@ if (-not $p.HasExited) {
 
 Write-Host "`n--- stderr ---"
 if (Test-Path $err) { Get-Content $err -Tail 80 } else { Write-Host '(none)' }
-Write-Host "`n--- main.log ---"
-$mlog = Join-Path $env:APPDATA 'mewcode-desktop\logs\main.log'
+Write-Host "`n--- main.log (LOCALAPPDATA) ---"
+$mlog = Join-Path $env:LOCALAPPDATA 'mewcode-desktop\logs\main.log'
 if (Test-Path $mlog) { Get-Content $mlog -Tail 15 } else { Write-Host '(none)' }
+Write-Host "`n--- boot marker (TEMP) ---"
+$boot = Join-Path $env:TEMP 'mewcode-desktop-boot.log'
+if (Test-Path $boot) { Get-Content $boot -Tail 15 } else { Write-Host '(none)' }
 Write-Host "`n--- backend.log ---"
 $blog = Join-Path $env:APPDATA 'mewcode-desktop\logs\backend.log'
 if (Test-Path $blog) { Get-Content $blog -Tail 10 } else { Write-Host '(none)' }
