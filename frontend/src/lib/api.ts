@@ -18,6 +18,10 @@ export interface HistoryResponse {
   sessionId: string;
   seq: number;
   events: Envelope[];
+  /** 已结算审批：id → allow/deny，用于刷新后把旧卡置灰。 */
+  settledPermissions?: Record<string, string>;
+  /** 已结算追问：id → answered。 */
+  settledQuestions?: Record<string, string>;
 }
 
 export interface ApiClient {

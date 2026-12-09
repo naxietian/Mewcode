@@ -141,6 +141,11 @@ public class BashTool implements Tool {
 
             // Windows 上裸 bash 可能是 WSL 入口：由 ShellResolver 选 Git Bash / PowerShell
             java.util.List<String> cmd = new java.util.ArrayList<>(ShellResolver.command());
+            // PowerShell 默认按系统代码页输出，中文错误会变乱码；统一成 UTF-8
+            if ("-Command".equals(cmd.get(cmd.size() - 1))) {
+                actualCommand = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+                        + "$OutputEncoding=[System.Text.Encoding]::UTF8; " + actualCommand;
+            }
             cmd.add(actualCommand);
             ProcessBuilder pb = new ProcessBuilder(cmd);
             // 合并 stdout 和 stderr 到同一个流，简化输出解析
@@ -156,7 +161,7 @@ public class BashTool implements Tool {
             // 合并流后只需读取 getInputStream()
             String output;
             try (InputStream stream = process.getInputStream()) {
-                output = new String(stream.readAllBytes());
+                output = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             }
 
             boolean finished = process.waitFor(timeout, TimeUnit.SECONDS);

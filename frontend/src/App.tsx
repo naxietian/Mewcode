@@ -4,6 +4,7 @@ import { Shell, type LinkState } from './components/Shell';
 import { Timeline } from './components/Timeline';
 import { Composer } from './components/Composer';
 import { Banner } from './components/Banner';
+import { StatusBar } from './components/StatusBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Connection } from './lib/connection';
 import { createApi, ApiError } from './lib/api';
@@ -37,6 +38,9 @@ export default function App() {
   const setCommands = useUiStore((s) => s.setCommands);
   const setPhase = useUiStore((s) => s.setPhase);
   const setLastError = useUiStore((s) => s.setLastError);
+  const phase = useUiStore((s) => s.phase);
+  const usage = useUiStore((s) => s.usage);
+  const setUsage = useUiStore((s) => s.setUsage);
 
   const api = useMemo(() => createApi(token), [token]);
   const connRef = useRef<Connection | null>(null);
@@ -98,6 +102,11 @@ export default function App() {
           setCommands((payload.commands ?? []).map((c) => ({ name: c.name, description: c.description ?? '' })));
           return;
         }
+        if (env.type === 'usage') {
+          const u = env.data as { inputTokens?: number; outputTokens?: number };
+          setUsage({ input: u.inputTokens ?? 0, output: u.outputTokens ?? 0 });
+          return;
+        }
         if (env.type === 'stream_text') setPhase('streaming');
         if (env.type === 'turn_complete' || env.type === 'loop_complete') {
           setPhase('idle');
@@ -125,9 +134,19 @@ export default function App() {
           serverSessionRef.current = switched.sessionId;
         }
         useStreamStore.getState().reset();
+        setUsage(null);
         const history = await api.history(currentId);
         if (cancelled) return;
         history.events.forEach((env) => apply(env));
+        // 刷新后旧审批/追问卡按服务端结算记录置灰，按钮不再出现
+        const settled: Record<string, Decision> = {};
+        for (const [id, verdict] of Object.entries(history.settledPermissions ?? {})) {
+          settled[id] = verdict === 'deny' ? 'deny' : 'allow';
+        }
+        for (const id of Object.keys(history.settledQuestions ?? {})) {
+          settled[id] = 'settled';
+        }
+        setDecisions(settled);
         conn.start(history.seq);
       } catch (e) {
         if (cancelled) return;
@@ -190,8 +209,18 @@ export default function App() {
   }
 
   function handleAnswer(id: string, answers: Answer[]) {
+    const sent = connRef.current?.sendUp({ type: 'ask_user_response', id, answers: answers.map((a) => a.answer) });
+    if (!sent) {
+      setLastError('连接已断开，答案还没发出——等顶部显示"已连接"后再点提交');
+      return;
+    }
     setDecisions((d) => decide({ decided: d }, id, 'allow').decided);
-    connRef.current?.sendUp({ type: 'ask_user_response', id, answers: answers.map((a) => a.answer) });
+  }
+
+  /** 停止当前生成：后端打断 streamThread，已生成内容保留。 */
+  function handleStop() {
+    const sent = connRef.current?.sendUp({ type: 'cancel' });
+    if (!sent) setLastError('连接已断开，停止指令还没发出');
   }
 
   // 压测入口：?seed=1000 在本地灌 1000 个工具块（只影响前端，不发给后端）
@@ -246,7 +275,18 @@ export default function App() {
         <Shell
           link={link}
           onNewSession={() => void handleNewSession()}
-          footer={<Composer onSend={handleSend} commands={commands} disabled={!currentId} />}
+          footer={
+            <>
+              <StatusBar sessionId={currentId} blocks={blocks.length} usage={usage} />
+              <Composer
+                onSend={handleSend}
+                onStop={handleStop}
+                streaming={phase === 'streaming'}
+                commands={commands}
+                disabled={!currentId}
+              />
+            </>
+          }
         >
           <Banner text={banner} />
           <Box onClick={() => undefined} style={{ height: 'calc(100% - 40px)' }}>

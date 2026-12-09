@@ -24,6 +24,12 @@
 | 16 | 审批等待期不再误报 `Stream timeout` | `RemoteServer.consumeAgentEvents`（`pendingIds` 非空则继续等） | `gradlew test` | ✅ |
 | 17 | `ask_user` options 改发字符串（AC5 黑屏根因） | `RemoteServer` 事件组装 | 手工 AC5 | ✅ |
 | 18 | 验收话术表 + `?seed=1000` 压测入口 + ErrorBoundary + 工具错误红色 | `checklist-v1.md`、`App.tsx`、`ToolCard.tsx`、`ErrorBoundary.tsx` | 手工 AC3/AC8/AC5 | ✅（本提交） |
+| 19 | 审批/追问结算状态随历史回放（刷新后旧卡置灰） | `ApprovalRegistry`、`RemoteServer` 历史接口、`App.tsx` | `ApprovalRegistryTest` + 手工 AC4-4/AC5 | ✅（2026-12-09） |
+| 20 | WS 断线自动重连 + 上行失败提示 | `lib/connection.ts`、`App.tsx` | `connection.test.ts`（WS 重连用例） | ✅ |
+| 21 | 状态栏与真实用量 | `components/StatusBar.tsx`、`stores/ui.ts`、`App.tsx` | `ToolCard.test.tsx` 等 + 手工 AC6 | ✅ |
+| 22 | 停止按钮（WS `cancel`） | `Composer.tsx`、`App.tsx` | `Composer.test.tsx` + 手工 AC7 | ✅ |
+| 23 | 未连接可输入、仅禁用发送 | `Composer.tsx` | `Composer.test.tsx` | ✅ |
+| 24 | `Exit code N` 判失败标红 + PowerShell UTF-8 | `ToolCard.tsx`、`BashTool.java` | `ToolCard.test.tsx` + 手工 AC3 | ✅ |
 
 ## 每任务固定动作
 

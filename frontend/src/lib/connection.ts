@@ -11,6 +11,9 @@ export type ConnStatus = 'connecting' | 'open' | 'closed' | 'unauthorized';
 export interface WsLike {
   send: (data: string) => void;
   close: () => void;
+  /** 断线回调：浏览器 WebSocket 与测试桩都可选实现。 */
+  onclose?: ((ev?: unknown) => void) | null;
+  onopen?: ((ev?: unknown) => void) | null;
 }
 
 export interface ConnectionOptions {
@@ -48,6 +51,7 @@ export class Connection {
   private readonly seq = new SeqTracker();
   private stopCtrl: AbortController | null = null;
   private ws: WsLike | null = null;
+  private wsTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
   private gap = false;
 
@@ -78,6 +82,10 @@ export class Connection {
   stop(): void {
     this.stopped = true;
     this.stopCtrl?.abort();
+    if (this.wsTimer) {
+      clearTimeout(this.wsTimer);
+      this.wsTimer = null;
+    }
     this.ws?.close();
     this.ws = null;
     this.opts.onStatus?.('closed');
@@ -91,9 +99,18 @@ export class Connection {
   }
 
   private openWs(): void {
+    if (this.stopped) return;
     // 浏览器 WebSocket 不能带 Authorization 头：令牌走 query（服务端只认回环）
     const wsUrl = `${this.opts.baseUrl.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(this.opts.token)}`;
-    this.ws = this.opts.openWs(wsUrl);
+    const ws = this.opts.openWs(wsUrl);
+    this.ws = ws;
+    // WS 断开不会自动重连：不重连的话，断网恢复后追问/停止这些上行消息会静默丢失
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.stopped) return;
+      this.wsTimer = setTimeout(() => this.openWs(), BASE_DELAY);
+    };
   }
 
   private handleMessage(msg: SseMessage): void {

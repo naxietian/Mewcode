@@ -8,7 +8,8 @@ export function ApprovalCard(props: {
   onDecide: (id: string, decision: Decision) => void;
 }) {
   const settled = props.decision !== undefined;
-  const settledLabel = props.decision === 'allow' ? '已允许' : props.decision === 'deny' ? '已拒绝' : '';
+  const settledLabel =
+    props.decision === 'allow' ? '已允许' : props.decision === 'deny' ? '已拒绝' : props.decision === 'settled' ? '已处理' : '';
 
   return (
     <Paper withBorder p="sm" radius="sm" data-testid="approval-card">
@@ -28,7 +29,7 @@ export function ApprovalCard(props: {
           拒绝
         </Button>
         {settledLabel && (
-          <Text size="xs" c={props.decision === 'allow' ? 'teal.4' : 'red.4'}>
+          <Text size="xs" c={props.decision === 'allow' ? 'teal.4' : props.decision === 'settled' ? 'dimmed' : 'red.4'}>
             {settledLabel}
           </Text>
         )}

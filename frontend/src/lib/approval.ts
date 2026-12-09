@@ -1,5 +1,6 @@
 /** 审批四态（events.md §6）：pending / allow / deny / superseded；同 id 只结算一次。 */
-export type Decision = 'allow' | 'deny';
+/** settled = 从历史回放得知"已处理"，但本页不知道当时的允许/拒绝。 */
+export type Decision = 'allow' | 'deny' | 'settled';
 export type ApprovalState = 'pending' | Decision | 'superseded';
 
 export interface ApprovalHub {

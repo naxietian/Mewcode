@@ -139,6 +139,27 @@ describe('Connection（SSE 下行 + WS 上行）', () => {
     h.conn.stop();
   });
 
+  it('WS 断开后 1 秒自动重连（否则断网恢复后上行消息会丢）', async () => {
+    let opened = 0;
+    let last: { send: () => void; close: () => void; onclose?: ((ev?: unknown) => void) | null } | undefined;
+    const conn = new Connection({
+      token: 'tok',
+      onEvent: () => undefined,
+      connectSse: () => new Promise<void>(() => undefined),
+      openWs: () => {
+        opened += 1;
+        last = { send: () => undefined, close: () => undefined };
+        return last;
+      },
+    });
+    conn.start();
+    expect(opened).toBe(1);
+    last!.onclose?.();
+    await new Promise((r) => setTimeout(r, 1100));
+    expect(opened).toBe(2);
+    conn.stop();
+  });
+
   it('401 停止重试并上报 unauthorized', async () => {
     const statuses: string[] = [];
     let attempts = 0;

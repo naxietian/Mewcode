@@ -25,6 +25,25 @@ describe('Composer（输入区）', () => {
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
   });
 
+  it('未连接时仍可输入，但发送被禁用', () => {
+    const onSend = vi.fn();
+    wrap(<Composer onSend={onSend} disabled />);
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement;
+
+    fireEvent.change(input, { target: { value: '你好' } });
+    expect(input).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('流式时显示停止按钮并回调', () => {
+    const onStop = vi.fn();
+    wrap(<Composer onSend={() => undefined} streaming onStop={onStop} />);
+    fireEvent.click(screen.getByRole('button', { name: '停止' }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
   it('输入命令前缀时显示命令提示并按前缀过滤', () => {
     wrap(
       <Composer

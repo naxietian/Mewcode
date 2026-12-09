@@ -264,7 +264,10 @@ public class RemoteServer {
                     ctx.json(Map.of(
                             "sessionId", sessionId,
                             "seq", hub.latestSeq(),
-                            "events", frames));
+                            "events", frames,
+                            // 刷新后旧审批卡/追问卡要显示"已处理"，否则按钮会重新出现
+                            "settledPermissions", approvals.settledPermissionVerdicts(),
+                            "settledQuestions", approvals.settledQuestionIds()));
                 })
                 .get("/approvals", ctx -> ctx.json(Map.of("pending", approvals.pendingIds())))
                 // 上行指令走 REST（SSE 是单向的，WebSocket 只留兼容的实时指令通道）

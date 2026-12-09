@@ -20,6 +20,9 @@ public final class ApprovalRegistry {
     private final AtomicLong counter = new AtomicLong();
     private final Map<String, CompletableFuture<PermissionReply>> permissionFutures = new ConcurrentHashMap<>();
     private final Map<String, CompletableFuture<Map<String, String>>> questionFutures = new ConcurrentHashMap<>();
+    /** 已结算记录：刷新页面时据此把旧审批卡置灰（只保留最近 500 条）。 */
+    private final Map<String, String> settledPermissions = new ConcurrentHashMap<>();
+    private final Map<String, String> settledQuestions = new ConcurrentHashMap<>();
 
     public String registerPermission(String toolName, String description,
                                      CompletableFuture<PermissionReply> future) {
@@ -38,12 +41,38 @@ public final class ApprovalRegistry {
     /** @return true 表示本次结算生效；false 表示 id 未知或已结算过。 */
     public boolean settlePermission(String id, PermissionReply reply) {
         CompletableFuture<PermissionReply> future = permissionFutures.remove(id);
-        return future != null && future.complete(reply);
+        boolean settled = future != null && future.complete(reply);
+        if (settled) {
+            settledPermissions.put(id, reply.response() == PermissionResponse.ALLOW ? "allow" : "deny");
+            trim(settledPermissions);
+        }
+        return settled;
     }
 
     public boolean settleQuestion(String id, Map<String, String> answers) {
         CompletableFuture<Map<String, String>> future = questionFutures.remove(id);
-        return future != null && future.complete(answers == null ? Map.of() : answers);
+        boolean settled = future != null && future.complete(answers == null ? Map.of() : answers);
+        if (settled) {
+            settledQuestions.put(id, "answered");
+            trim(settledQuestions);
+        }
+        return settled;
+    }
+
+    /** 已结算审批：id → allow/deny（GET 历史时回放，刷新后卡片置灰）。 */
+    public Map<String, String> settledPermissionVerdicts() {
+        return Map.copyOf(settledPermissions);
+    }
+
+    /** 已结算追问：id → answered。 */
+    public Map<String, String> settledQuestionIds() {
+        return Map.copyOf(settledQuestions);
+    }
+
+    private static void trim(Map<String, ?> map) {
+        if (map.size() > 500) {
+            map.clear();
+        }
     }
 
     public boolean isPending(String id) {

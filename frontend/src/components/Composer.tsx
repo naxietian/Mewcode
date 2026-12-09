@@ -2,10 +2,13 @@ import { useState } from 'react';
 import { Box, Button, Group, Paper, Text, Textarea } from '@mantine/core';
 import type { CommandInfo } from '../stores/ui';
 
-/** 输入区：Enter 发送、Shift+Enter 换行；以 / 开头时按前缀提示命令。 */
+/** 输入区：Enter 发送、Shift+Enter 换行；以 / 开头时按前缀提示命令；流式时可停止。 */
 export function Composer(props: {
   onSend: (text: string) => void;
+  onStop?: () => void;
+  streaming?: boolean;
   commands?: CommandInfo[];
+  /** true = 暂时不能发送（如未连接），但输入框仍可打字。 */
   disabled?: boolean;
 }) {
   const [text, setText] = useState('');
@@ -43,9 +46,8 @@ export function Composer(props: {
           autosize
           minRows={1}
           maxRows={6}
-          placeholder="给 mewcode 说点什么…"
+          placeholder={props.disabled ? '未连接，恢复后可发送…' : '给 mewcode 说点什么…'}
           value={text}
-          disabled={props.disabled}
           onChange={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -57,6 +59,11 @@ export function Composer(props: {
         <Button disabled={!canSend} onClick={send}>
           发送
         </Button>
+        {props.streaming && (
+          <Button color="red" variant="light" onClick={() => props.onStop?.()}>
+            停止
+          </Button>
+        )}
       </Group>
     </Box>
   );
