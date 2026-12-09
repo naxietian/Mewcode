@@ -36,6 +36,8 @@
 | 28 | 用户消息入事件流（`replay_user`）+ 生成中 409 | `RemoteServer`、`App.tsx` | `accept-m1` 步骤 6（frames 含 `replay_user`） | ✅ |
 | 29 | 历史回放恢复 usage；`offline/online` 立即改徽章并重连 | `App.tsx`、`lib/connection.ts`（`reconnect`） | 手工 AC6/AC7 | ✅ |
 | 30 | 删除侧栏压测按钮 | `Shell.tsx` | `Shell.test.tsx` | ✅ |
+| 31 | WS 上行帧补 `data` 层（修 `ask_user_response` 从未到达后端） | `App.tsx` | 真实服务冒烟：`tool_result` 含答案、模型继续 | ✅（2026-12-09） |
+| 32 | usage-only chunk 不再被 0 值 `StreamEnd` 截断 | `OpenAiCompatClient.StopState`、`Agent` | 真实服务冒烟 `inputTokens=6295 / outputTokens=3` | ✅ |
 
 ## 每任务固定动作
 

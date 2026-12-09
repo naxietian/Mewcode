@@ -7,8 +7,10 @@
 
 ## 自动部分（`pwsh scripts/accept-m1.ps1`）
 
-> 2026-12-09 第五轮实跑：**7/7 通过**（前端 79 passed、1000 块渲染 757ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 19 帧带 seq，下行帧已含 `replay_user`）。
-> 第五轮修复（用户 12-09 复测反馈）：切会话工具卡消失、`ask_user` 提交后模型收不到、刷新后用户气泡消失、状态栏用量归零、断网徽章不及时；另按用户要求删掉侧栏压测按钮。详见"第五轮修复记录"。
+> 2026-12-09 第六轮实跑：**7/7 通过**（前端 79 passed、1000 块渲染 772ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 40 帧带 seq）。另用真实服务冒烟：`usage` 返回 `inputTokens=6295 / outputTokens=3`（不再为 0）；`ask_user` 经 WS 答复后 `tool_result` 收到答案、模型继续输出（链路已通）。
+> 第六轮修复（用户 12-09 15:33 复测）：AC5 提交后模型无回复、刷新又可提交（WS 帧缺 `data` 层，后端一直没收到答复）；AC6 用量一直 0（OpenAI 兼容流的 usage-only chunk 在 finish chunk 之后，Agent 先被 0 值 StreamEnd 打断）。详见"第六轮修复记录"。
+>
+> 第五轮修复：切会话工具卡消失、用户气泡刷新丢失、用量归零、断网徽章不及时；删侧栏压测按钮。
 >
 > 第四轮修复：AC4 刷新后审批按钮仍可点、AC5 刷新后追问按钮重现且提交无反应、AC6 没有用量数字、AC7 没有停止按钮、AC8 1000 块时不能打字、AC3 错误不标红；另修 PowerShell 中文乱码。
 >
@@ -66,7 +68,7 @@
 
 最终：123全通过）
 
-### AC3 长工具调用不卡
+### AC3 长工具调用不卡（过）
 
 1. 让模型执行 `ping 127.0.0.1 -n 12 > nul` 之类的长命令（10 秒+）。
 2. 工具卡先出现（运行中），结束后带输出与耗时。
@@ -75,13 +77,7 @@
 结果：☐ 通过 / ☐ 失败（现象：失败命令执行不了——2026-12-08 已定位并修：`BashTool` 硬编码 `bash`，Windows 上落到 WSL 入口而 WSL 缺 `/bin/bash`。改为 `ShellResolver`：优先 Git Bash，找不到退回 `powershell.exe -Command`，可用 `MEWCODE_SHELL` 覆盖；实测 `echo mewcode-ok` 返回原文
 
 最终123通过，
-但又发现一个新的问题：当我切换对话后所有对话的工具调用都不在显示了
-
-截图如下
-
-![image-20261209144502707](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209144502707.png)
-
-![image-20261209144510933](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209144510933.png)
+但又发现一个新的问题：当我切换对话后所有对话的工具调用都不在显示了（通过）
 
 ### AC4 审批断线可批（最关键）（过）
 
@@ -102,9 +98,12 @@
 结果：☐ 通过 / ☐ 失败（现象：断网重连后再输入黑屏。2026-12-08 已定位：后端 `ask_user` 的 options 发的是 `{label, description}` 对象，前端按字符串渲染 → React 抛 "Objects are not valid as a React child" → 整页白屏。已改为只发 `label` 字符串，并加 ErrorBoundary 兜底）
 
 最终1通过
-2.（1）点击提交按钮变灰后未发送给llm，没反应无输出，（2）刷新页面又重新变为可提交了，（3）且上方发送的问题对话框消失了还有（4）再切换到其他对话，只显示当前的对话，其他对话没了
+2.（1）点击提交按钮变灰后未发送给llm，没反应无输出，模型仍然没有回复（2）刷新页面又重新变为可提交了
 
-（1）（2）（3）截图如下
+（1）（2）截图如下 还是老问题
+
+> **2026-12-09 15:33 复测后定位**：前端 `sendUp` 发的是 `{type, id, answers}`，而后端 WS 解析固定读 `msg["data"]`，所以 `ask_user_response` 从未进入处理分支（按钮本地变灰，但服务端毫不知情）。已改为 `{type:'ask_user_response', data:{id, answers}}`；真实服务冒烟确认 `tool_result` 收到 `User answers: …: A`，模型继续回复"你选择了 A。"。刷新后按钮状态由 `settledQuestions` 回放置灰。
+> 第五轮修复的"answers 数组→对象"是第二层问题，这次一并修掉。
 
 ![image-20261208213359756](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208213359756.png)
 
@@ -116,11 +115,7 @@
 
 ![image-20261208214051790](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208214051790.png)
 
-（4）截图如下：只有当前对话显示已连接其余对话显示未连接上一轮还在执行中，只显示当前的对话，其他对话没了
-
-![image-20261209145208752](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209145208752.png)
-
-![image-20261209145220397](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209145220397.png)
+![image-20261209153351726](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209153351726.png)
 
 
 
@@ -130,22 +125,24 @@
 2. 工具卡里出现结构化 Diff，行号/内容与磁盘一致。
 3. 状态栏用量数字与后端 `usage` 事件一致（不是估算）。
 
-结果：☐ 通过 / ☐ 失败（现象：_______12通过 _3：状态栏用量数字显，但是一直为0
+结果：☐ 通过 / ☐ 失败（现象：_______12通过 _3：状态栏用量数字显，但是一直为0，没变还是老问题
 
-![image-20261209145458817](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209145458817.png)__)
+> **2026-12-09 15:33 复测后定位**：OpenAI 兼容流先发 `finish_reason` chunk（usage 全 0），再发 usage-only chunk；`Agent` 收到第一个 `StreamEnd` 就跳出读循环，真正的 usage 被丢掉。已改为客户端把 stopReason 暂存、等 usage-only chunk 或 `[DONE]` 再合成**唯一**一个 `StreamEnd`。真实服务冒烟：`inputTokens=6295, outputTokens=3`。
 
-### AC7 中断 + 重连
+![image-20261209153510673](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209153510673.png)
+
+### AC7 中断 + 重连（过）
 
 1. 生成中按停止（或让服务端中断），内容停止、已生成部分保留。
 2. 断网 5 秒再恢复：不重复块、不丢块；后端 `seq` 连续（服务端日志可查）。
 
-结果：☐ 通过 / ☐ 失败（现象：1通过：但是点了停止之后，按钮应该消失，继续变为发送亮起，然后可以接续下一次的对话，你这就点了停止之后停止按钮可以一直点，发送按钮不可点，创建新对话以及切换到每个对话后，发送栏有一直是停止
+结果：☐ 通过 / ☐ 失败（现象：1通过：但是点了停止之后，按钮应该消失，继续变为发送亮起，然后可以接续下一次的对话，你这就点了停止之后停止按钮可以一直点，发送按钮不可点，创建新对话以及切换到每个对话后，发送栏有一直是停止      （通过）
 
 ![image-20261209145758074](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209145758074.png)
 
 
 
-2.失败：断网后，发送按钮不可点，创建新对话以及切换到每个对话后，发送栏有一直是停止，并且，断网右上角不应该显示重连中嘛，怎么会是已连接呢，联网后才变为重连中，而且切换对话后断开的输出未保留：
+2.失败：断网后，发送按钮不可点，创建新对话以及切换到每个对话后，发送栏有一直是停止，并且，断网右上角不应该显示重连中嘛，怎么会是已连接呢，联网后才变为重连中，而且切换对话后断开的输出未保留：（通过）
 
 ![image-20261209150126029](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209150126029.png))
 
@@ -171,9 +168,16 @@
 ## 结论
 
 - 自动项：☑ 全绿（7/7）
-- 手工项：通过 ___ / 9，失败项：_________6_（用户 12-08 复测：AC1/AC2/AC4(1-3)/AC5(1)/AC6(1-2)/AC7(1)/AC8(1-2)/AC9 通过；AC3-3、AC4-4、AC5(刷新/提交)、AC6-3、AC7-2、AC8-3 待复测）
+- 手工项：通过 ___ / 9，失败项：2   ac5和ac6
 - 阶段 1 判定：☐ 完成（浏览器闭环）/ ☐ 未完成（原因：__________）
-- 2026-12-09 第五轮：AC3/AC5/AC6/AC7/AC8 的新反馈已修（见"第五轮修复记录"），自动 7/7、前端 79 passed；**需用 15:18 重新打包的 jar 复测**（AC7 的停止按钮复位、SSE 心跳判死是 15:08 才进代码的）。
+- 2026-12-09 第六轮：AC5/AC6 的真根因已修（WS 帧缺 `data` 层、usage-only chunk 被 0 值 StreamEnd 截断），并在真实服务上冒烟验证；自动 7/7、前端 79 passed。**若手工复测只剩这两项，重开新 jar 再点一次提交/看一次用量即可。**
+
+## 第六轮修复记录（2026-12-09，AC5/AC6 复测后）
+
+| 用户现象 | 根因 | 验证 |
+|---|---|---|
+| AC5 提交后按钮变灰，模型仍无回复；刷新后又可提交 | WS 上行帧发成 `{type, id, answers}`，后端只读 `msg["data"]`，`ask_user_response` 分支从未执行；第五轮只修了 answers 数组/对象，没发现外层还缺 `data` | 真实服务冒烟：WS 发 `ask_user_response` 后缓冲出现 `tool_result`（`User answers: …: A`），模型继续输出"你选择了 A。" |
+| AC6 用量一直 0 | OpenAI 兼容流顺序是 finish chunk（usage 0）→ usage-only chunk；`Agent` 见第一个 `StreamEnd` 就 break，usage 丢失 | 客户端暂存 stopReason，等 usage chunk/`[DONE]` 再合成唯一 StreamEnd；真实服务冒烟 `inputTokens=6295, outputTokens=3` |
 
 ## 第五轮修复记录（2026-12-09，用户第二轮复测后）
 

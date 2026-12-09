@@ -226,7 +226,8 @@ export default function App() {
   function handleAnswer(id: string, answers: Answer[]) {
     // 后端 AskUserTool 要 {问题: 答案} 的 map；发数组会被 Jackson 当 List 而静默丢弃
     const payload = Object.fromEntries(answers.map((a) => [a.question, a.answer]));
-    const sent = connRef.current?.sendUp({ type: 'ask_user_response', id, answers: payload });
+    // 后端 WS 帧格式是 {type, data}；漏掉 data 这层，服务端会当空帧静默丢弃
+    const sent = connRef.current?.sendUp({ type: 'ask_user_response', data: { id, answers: payload } });
     if (!sent) {
       setLastError('连接已断开，答案还没发出——等顶部显示"已连接"后再点提交');
       return;
