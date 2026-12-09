@@ -31,6 +31,9 @@ let quitting = false;
 // 这个界面不需要 GPU，启动前统一关硬件加速，走软件渲染。
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-gpu');
+// 管理员/沙箱环境下独立 GPU 进程也可能起不来，直接放进主进程，最稳。
+app.commandLine.appendSwitch('disable-gpu-sandbox');
+app.commandLine.appendSwitch('in-process-gpu');
 
 const single = app.requestSingleInstanceLock();
 if (!single) {
@@ -57,6 +60,7 @@ function logsDir(): string {
 
 function logLine(scope: string, text: string): void {
   try {
+    mkdirSync(logsDir(), { recursive: true });
     appendFileSync(userData('logs', `${scope}.log`), `${new Date().toISOString()} ${text}\n`);
   } catch {
     /* 日志失败不影响主流程 */
@@ -95,6 +99,7 @@ function javaPath(): string {
 async function startBackend(): Promise<void> {
   if (backend.starting) return;
   backend.starting = true;
+  let stderrTail = '';
   try {
     const port = await pickPort();
     const token = newToken();
@@ -108,16 +113,25 @@ async function startBackend(): Promise<void> {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    let spawnError: Error | null = null;
+    child.once('error', (e) => {
+      spawnError = e;
+      logLine('backend', `spawn error: ${e.message}`);
+    });
     backend.child = child;
     backend.port = port;
     backend.token = token;
     backend.url = backendUrl(port);
     child.stdout?.on('data', (b: Buffer) => logLine('backend', b.toString('utf8').trimEnd()));
-    child.stderr?.on('data', (b: Buffer) => logLine('backend', b.toString('utf8').trimEnd()));
+    child.stderr?.on('data', (b: Buffer) => {
+      const text = b.toString('utf8');
+      stderrTail = (stderrTail + text).slice(-2000);
+      logLine('backend', text.trimEnd());
+    });
 
     await waitHealthy(backend.url, {
       timeoutMs: 20_000,
-      isAlive: () => child.exitCode === null,
+      isAlive: () => child.exitCode === null && !spawnError,
     });
 
     child.on('exit', (code, signal) => {
@@ -136,7 +150,8 @@ async function startBackend(): Promise<void> {
       onExternal: (target) => void shell.openExternal(target),
     });
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const raw = e instanceof Error ? e.message : String(e);
+    const message = stderrTail ? `${raw}\n\n后端 stderr：\n${stderrTail}` : raw;
     logLine('main', `backend failed: ${message}`);
     if (mainWindow) {
       await dialog.showMessageBox(mainWindow, {
