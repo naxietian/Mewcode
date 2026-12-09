@@ -51,8 +51,8 @@ process.on('uncaughtException', (e) => {
 const single = app.requestSingleInstanceLock();
 logLine('main', `single=${single}`);
 if (!single) {
-  // 第二个实例直接退出，否则它也会继续走 whenReady 再起一个后端。
-  app.exit(0);
+  // 拿不到锁时不静默退出：开发期多开一个窗口，也比"黑屏无声退出"好排查。
+  logLine('main', 'single-instance lock unavailable; continuing without it');
 }
 
 app.on('second-instance', () => {
