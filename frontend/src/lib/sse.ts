@@ -25,6 +25,8 @@ export interface SseConnectOptions {
   onMessage: (msg: SseMessage) => void;
   /** 响应头到达（HTTP 200、流可用）时回调一次，用于把状态从 connecting 切到 open。 */
   onOpen?: () => void;
+  /** 多少毫秒没有任何字节就判定断线；默认 25s（服务端 15s 一次心跳）。 */
+  staleTimeoutMs?: number;
 }
 
 export function parseSseChunk(buffer: string): { messages: SseMessage[]; rest: string } {
@@ -63,8 +65,17 @@ function parseFrame(body: string): SseMessage | null {
   return { id, event, data: dataLines.join('\n') };
 }
 
+/** 连接在超时内没有任何字节（连心跳都没有）→ 视为断线，交给上层重连并改状态。 */
+export class SseStaleError extends Error {
+  constructor() {
+    super('SSE 长时间无数据，判定为断线');
+    this.name = 'SseStaleError';
+  }
+}
+
 /** 读到流结束（或 abort）为止；非 2xx 抛错。 */
 export async function connectSse(opts: SseConnectOptions): Promise<void> {
+  const staleMs = opts.staleTimeoutMs ?? 25_000;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${opts.token}`,
     Accept: 'text/event-stream',
@@ -88,9 +99,21 @@ export async function connectSse(opts: SseConnectOptions): Promise<void> {
   const decoder = new TextDecoder();
   let buffer = '';
 
+  const readOnce = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new SseStaleError()), staleMs);
+    });
+    try {
+      return await Promise.race([reader.read(), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readOnce();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const { messages, rest } = parseSseChunk(buffer);
@@ -98,6 +121,7 @@ export async function connectSse(opts: SseConnectOptions): Promise<void> {
       for (const m of messages) opts.onMessage(m);
     }
   } catch (e) {
+    // SseStaleError 向上抛：Connection 会关连接、退避重连、状态改回"重连中"
     if (!isAbort(e)) throw e;
   }
 }

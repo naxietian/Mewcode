@@ -51,6 +51,19 @@ describe('Shell（三栏骨架）', () => {
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
+  it('压测按钮灌 1000 块（不依赖 URL 令牌）', () => {
+    const onSeed = vi.fn();
+    render(
+      <MantineProvider>
+        <Shell link="online" onSeed={onSeed}>
+          <div>时间线</div>
+        </Shell>
+      </MantineProvider>,
+    );
+    fireEvent.click(screen.getByTestId('seed-1000'));
+    expect(onSeed).toHaveBeenCalledWith(1000);
+  });
+
   it('状态文案三种取值', () => {
     expect(statusLabel('online')).toBe('已连接');
     expect(statusLabel('offline')).toBe('未连接');

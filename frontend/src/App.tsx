@@ -84,6 +84,7 @@ export default function App() {
     if (!token || !currentId) return;
     let cancelled = false;
     setDecisions({});
+    setPhase('idle');
 
     async function refreshSessions() {
       try {
@@ -156,6 +157,8 @@ export default function App() {
         }
         if (e instanceof ApiError && e.status === 409) {
           setBanner('上一轮还在执行，等它结束再切换会话');
+          // 切换没生效：把侧栏选中项退回服务端仍在跑的会话，否则界面与实际会话不一致
+          if (serverSessionRef.current) setCurrent(serverSessionRef.current);
           return;
         }
         setLastError(e instanceof Error ? e.message : String(e));
@@ -220,15 +223,25 @@ export default function App() {
   /** 停止当前生成：后端打断 streamThread，已生成内容保留。 */
   function handleStop() {
     const sent = connRef.current?.sendUp({ type: 'cancel' });
-    if (!sent) setLastError('连接已断开，停止指令还没发出');
+    if (!sent) {
+      setLastError('连接已断开，停止指令还没发出');
+      return;
+    }
+    // 先本地收尾：不等后端回 loop_complete，"停止"立即变回"发送"，可以接着聊
+    setPhase('idle');
   }
 
-  // 压测入口：?seed=1000 在本地灌 1000 个工具块（只影响前端，不发给后端）
-  useEffect(() => {
-    if (!seed) return;
-    for (let i = 0; i < seed; i++) {
-      pushLocal({ kind: 'tool', toolId: `seed-${i}`, toolName: 'Bash', args: { command: 'echo seed' }, output: 'ok', elapsed: 1 });
+  /** 压测：往时间线灌 n 个本地工具块（只影响前端，不发给后端）。 */
+  function seedBlocks(n: number) {
+    for (let i = 0; i < n; i++) {
+      const id = `${Date.now()}-${i}`;
+      pushLocal({ kind: 'tool', toolId: `seed-${id}`, toolName: 'Bash', args: { command: 'echo seed' }, output: 'ok', elapsed: 1 });
     }
+  }
+
+  // 压测入口：?seed=1000 打开时自动灌 1000 块（侧栏也有按钮，不依赖 URL）
+  useEffect(() => {
+    if (seed) seedBlocks(seed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed]);
 
@@ -275,6 +288,7 @@ export default function App() {
         <Shell
           link={link}
           onNewSession={() => void handleNewSession()}
+          onSeed={seedBlocks}
           footer={
             <>
               <StatusBar sessionId={currentId} blocks={blocks.length} usage={usage} />

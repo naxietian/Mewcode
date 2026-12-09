@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectSse, parseSseChunk, type SseMessage } from './sse';
+import { connectSse, parseSseChunk, SseStaleError, type SseMessage } from './sse';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -76,6 +76,21 @@ describe('connectSse（fetch 流）', () => {
     await expect(
       connectSse({ url: '/events', token: 'x', onMessage: () => void 0 }),
     ).rejects.toThrow(/401/);
+  });
+
+  it('超时没有新字节（含心跳）判定断线并抛 SseStaleError', async () => {
+    const enc = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(enc.encode('id: 1\ndata: {}\n\n'));
+        // 之后既不关也不发：模拟拔网线后 TCP 还挂着
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+
+    await expect(
+      connectSse({ url: '/events', token: 'x', onMessage: () => void 0, staleTimeoutMs: 60 }),
+    ).rejects.toBeInstanceOf(SseStaleError);
   });
 
   it('abort 后安静退出，不抛错', async () => {

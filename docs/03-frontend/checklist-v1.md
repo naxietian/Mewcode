@@ -37,7 +37,7 @@
 | AC5 | `用提问卡问我：今天先做前端还是后端？给两个选项`；出卡后断网 5 秒再提交 | 提交后显示"已提交"；断网重连后**再发一条消息不黑屏** |
 | AC6 | `把 docs/03-frontend/checklist-v1.md 第一行加一句注释` | 工具卡里有结构化 diff；状态栏 token 数变化 |
 | AC7 | 发一个长回答的问题，生成中点停止；再断网 5 秒恢复 | 停止后已生成内容保留；恢复后不重复、不丢块 |
-| AC8 | 用 `http://127.0.0.1:18888/?token=…&seed=1000` 打开（seed 只在本地灌 1000 个块） | DevTools Performance 录 10 秒滚动，FPS ≥55；滚动时输入框能打字 |
+| AC8 | 不用发话：点侧栏「压测：+1000 块」（`?seed=1000` 的 URL 方式仍可用，但令牌每次重启都会变） | DevTools Performance 录 10 秒滚动，FPS ≥55；滚动时输入框能打字 |
 | AC9 | 不用发话：终端执行 `netstat -ano` 找 18888 | 监听地址只有 `127.0.0.1`；Electron 未开始 |
 
 ## 手工部分（约 15 分钟）
@@ -72,15 +72,16 @@
 
 结果：☐ 通过 / ☐ 失败（现象：失败命令执行不了——2026-12-08 已定位并修：`BashTool` 硬编码 `bash`，Windows 上落到 WSL 入口而 WSL 缺 `/bin/bash`。改为 `ShellResolver`：优先 Git Bash，找不到退回 `powershell.exe -Command`，可用 `MEWCODE_SHELL` 覆盖；实测 `echo mewcode-ok` 返回原文
 
-最终12通过，
-3依旧没有红色显示
-你说的显示是下面那一段文本为红色还是什么
+最终123通过，
+但又发现一个新的问题：当我切换对话后所有对话的工具调用都不在显示了
 
-图为下
+截图如下
 
-![image-20261208212648539](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208212648539.png))
+![image-20261209144502707](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209144502707.png)
 
-### AC4 审批断线可批（最关键）
+![image-20261209144510933](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209144510933.png)
+
+### AC4 审批断线可批（最关键）（过）
 
 1. 触发一次审批（需要写文件/危险命令的请求）。
 2. 审批卡出现后**断网 10 秒**，再恢复。
@@ -89,11 +90,7 @@
 
 结果：☐ 通过 / ☐ 失败（现象：1、2 通过；3 卡片没有变灰，点了之后才变灰，下面有一行 `Stream timeout`。2026-12-08 已修：consume 循环在审批等待期间不再 30 秒报超时；弹卡即置灰属正常，点后变灰是设计行为——复测时确认"点完立即变灰、刷新后不可点"即可）
 
-最终123通过
-4.刷新后该审批仍可操作，按钮还可以点，但是不输出东西了，因为断网恢复后，未刷新前的点击已经产生结果了
-![image-20261208213148288](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208213148288.png)
-
-
+最终1234通过
 
 ### AC5 追问卡
 
@@ -103,17 +100,27 @@
 结果：☐ 通过 / ☐ 失败（现象：断网重连后再输入黑屏。2026-12-08 已定位：后端 `ask_user` 的 options 发的是 `{label, description}` 对象，前端按字符串渲染 → React 抛 "Objects are not valid as a React child" → 整页白屏。已改为只发 `label` 字符串，并加 ErrorBoundary 兜底）
 
 最终1通过
-2.提交后变为已提交，后面那句（同一问题重复提交被拒（后端按 askId 结算）。）怎么验证呢
+2.（1）点击提交按钮变灰后未发送给llm，没反应无输出，（2）刷新页面又重新变为可提交了，（3）且上方发送的问题对话框消失了还有（4）再切换到其他对话，只显示当前的对话，其他对话没了
+
+（1）（2）（3）截图如下
 
 ![image-20261208213359756](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208213359756.png)
 
-你让我断网5秒后再刷新又变为这样了，提交按钮再次出现
-
 ![image-20261208213630051](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208213630051.png)
 
-点了提交后没反应，没发给llm
+![image-20261209144859907](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209144859907.png)
+
+点了提交后没法给llm，没反应了
 
 ![image-20261208214051790](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208214051790.png)
+
+（4）截图如下：只有当前对话显示已连接其余对话显示未连接上一轮还在执行中，只显示当前的对话，其他对话没了
+
+![image-20261209145208752](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209145208752.png)
+
+![image-20261209145220397](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209145220397.png)
+
+
 
 ### AC6 Diff 与用量
 
@@ -121,19 +128,30 @@
 2. 工具卡里出现结构化 Diff，行号/内容与磁盘一致。
 3. 状态栏用量数字与后端 `usage` 事件一致（不是估算）。
 
-结果：☐ 通过 / ☐ 失败（现象：_______12通过 _3：状态栏没有用量数字显示：![image-20261208214320769](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208214320769.png)__)
+结果：☐ 通过 / ☐ 失败（现象：_______12通过 _3：状态栏用量数字显，但是一直为0
+
+![image-20261209145458817](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209145458817.png)__)
 
 ### AC7 中断 + 重连
 
 1. 生成中按停止（或让服务端中断），内容停止、已生成部分保留。
 2. 断网 5 秒再恢复：不重复块、不丢块；后端 `seq` 连续（服务端日志可查）。
 
-结果：☐ 通过 / ☐ 失败（现象：________1：前端没有中断按钮，但是让服务端中断后，内容是停止、已生成部分保留。__
-2断网恢复后是这样的：![image-20261208214747831](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261208214747831.png))
+结果：☐ 通过 / ☐ 失败（现象：1通过：但是点了停止之后，按钮应该消失，继续变为发送亮起，然后可以接续下一次的对话，你这就点了停止之后停止按钮可以一直点，发送按钮不可点，创建新对话以及切换到每个对话后，发送栏有一直是停止
+
+![image-20261209145758074](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209145758074.png)
+
+
+
+2.失败：断网后，发送按钮不可点，创建新对话以及切换到每个对话后，发送栏有一直是停止，并且，断网右上角不应该显示重连中嘛，怎么会是已连接呢，联网后才变为重连中，而且切换对话后断开的输出未保留：
+
+![image-20261209150126029](C:\Users\Lenovo\AppData\Roaming\Typora\typora-user-images\image-20261209150126029.png))
 
 ### AC8 1000 条滚动
 
-1. 用脚本灌 1000 条消息，或多次对话攒到 1000 块。
+> 2026-12-09 起不用拼 URL：点侧栏「压测：+1000 块」即可（`?seed=1000` 仍支持，但它依赖当次启动的令牌，重启后失效，所以别存链接）。
+
+1. 点侧栏「压测：+1000 块」。
 2. 开发者工具 Performance 录制滚动 10 秒，平均帧率 ≥ 55fps（N3 = 60fps 目标）。
 3. 滚动时输入框仍可打字（不卡死）。
 
@@ -166,6 +184,10 @@
 | AC8-3 1000 块时没法打字 | 未连接时 `Textarea` 整体 `disabled` | 输入框始终可输入，只禁用"发送"；占位提示"未连接，恢复后可发送" |
 | AC3-3 错误没有红色 | `BashTool` 故意不把非零退出码标成 `isError`（避免影响模型语义） | 前端按输出里的 `Exit code N`（N>0）判失败，整段输出标红、徽章"失败" |
 | PowerShell 错误中文乱码 | 子进程按系统代码页输出，Java 按 UTF-8 读 | PowerShell 前缀设 `OutputEncoding=UTF8`，Java 按 UTF-8 解码 |
+| AC7-1 点停止后按钮一直能点、发送不可用；切会话后仍显示"停止" | 停止只在收到 `loop_complete` 时把 phase 置回 idle，但中断路径不保证发；切会话也没重置 phase | 点停止立即本地 `setPhase('idle')`；切会话时也重置；"停止"仅在 `phase==='streaming'` 出现 |
+| AC7-2 断网后右上角仍显示"已连接"，联网后才变"重连中" | SSE 读循环只在 TCP 报错时退出；拔网线时 TCP 挂着不报错，25 秒内没有任何数据也没人判死 | `sse.ts` 增加"25 秒无任何字节（连心跳都没有）→ `SseStaleError`"，Connection 关连接退避重连，状态立刻回"重连中"（服务端 15s 一次心跳，正常不会误判） |
+| AC7-2 切会话后断线期间的输出没保留 | 生成中切换被后端 409 拒绝，但前端已经把侧栏选中项改掉了，界面与实际会话不一致 | activate 返回 409 时把 `currentId` 退回服务端仍在跑的会话，并提示"等它结束再切" |
+| AC8 链接点不开 | `?token=` 是**每次启动新生成**的一次性令牌，存下来的链接过一段时间必然失效 | 侧栏新增「压测：+1000 块」按钮，不再依赖 URL；`?seed=1000` 仅作备用 |
 
 ## 第二轮修复记录（2026-12-08，用户反馈后）
 
