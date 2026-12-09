@@ -30,10 +30,22 @@ let quitting = false;
 // 虚拟机和远程桌面里 GPU 进程常拉不起来（error_code=18 → FATAL 直接退出）。
 // 这个界面不需要 GPU，启动前统一关硬件加速，走软件渲染。
 app.disableHardwareAcceleration();
-app.commandLine.appendSwitch('disable-gpu');
-// 管理员/沙箱环境下独立 GPU 进程也可能起不来，直接放进主进程，最稳。
-app.commandLine.appendSwitch('disable-gpu-sandbox');
-app.commandLine.appendSwitch('in-process-gpu');
+// 虚拟机和远程桌面里 GPU 进程可能拉不起来（error_code=18 → FATAL）。默认关 GPU；
+// 可用 MEWCODE_GPU_SWITCHES 覆盖（逗号分隔的 Chromium 开关，调试不同机器用）。
+const gpuSwitches = (process.env.MEWCODE_GPU_SWITCHES ?? 'disable-gpu').split(',').filter(Boolean);
+for (const name of gpuSwitches) app.commandLine.appendSwitch(name);
+
+// 启动早期崩溃也要留痕：主进程异常先写日志再退出。
+process.on('uncaughtException', (e) => {
+  try {
+    const dir = join(app.getPath('userData'), 'logs');
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, 'crash.log'), `${new Date().toISOString()} ${e.stack ?? e.message}\n`);
+  } catch {
+    /* ignore */
+  }
+  app.exit(1);
+});
 
 const single = app.requestSingleInstanceLock();
 if (!single) {
