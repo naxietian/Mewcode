@@ -78,7 +78,8 @@ function userData(...parts: string[]): string {
 }
 
 function logsDir(): string {
-  const dir = userData('logs');
+  // 日志放系统临时目录：用户数据目录在部分机器上被策略锁死（error 5），日志写不进去就没法定位。
+  const dir = join(app.getPath('temp'), 'mewcode-desktop-logs');
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -86,8 +87,7 @@ function logsDir(): string {
 function logLine(scope: string, text: string): void {
   const line = `${new Date().toISOString()} ${text}\n`;
   try {
-    mkdirSync(logsDir(), { recursive: true });
-    appendFileSync(userData('logs', `${scope}.log`), line);
+    appendFileSync(join(logsDir(), `${scope}.log`), line);
   } catch {
     /* 日志失败不影响主流程 */
   }
