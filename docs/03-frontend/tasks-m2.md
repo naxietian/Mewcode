@@ -44,6 +44,15 @@
 - 本机 DSH 会话带 `ELECTRON_RUN_AS_NODE=1`，会让 `npx electron .` 以 Node 模式运行（`app` undefined）。正常终端没有这个变量；若遇到，先 `Remove-Item Env:ELECTRON_RUN_AS_NODE`。
 - 本会话的沙箱 shell 起不了 GUI（Electron 进程立即退出且无输出）；Task 7+ 的窗口/托盘/单实例需用户在正常桌面会话手工验，纯逻辑继续走 vitest。
 
+## 已知环境限制（本机实测，开工 Task 7–16 前必读）
+
+1. **`%APPDATA%\mewcode-desktop` 不可写**：目录所有者是 `BUILTIN\Administrators`，普通用户组 ACL 只有读执行；Chromium 启动要建单实例锁文件，失败报 `Lock file can not be created! Error code: 5` → 普通权限双击无窗口。**当前绕法：管理员运行 `desktop\start-dev.cmd`**（2026-12-09 21:43 实测成功）。用户数据目录已改到 `%LOCALAPPDATA%\mewcode-desktop`（`faa2aef5`），普通权限启动**待用户验证**。
+2. **日志位置**：`%APPDATA%` 写不进去且原代码 `catch {}` 吞掉异常，日志曾停在 2026-12-09 20:38。现写到 `%TEMP%\mewcode-desktop-logs\main.log` / `backend.log`，并在 `%TEMP%\mewcode-desktop-boot.log` 双写。排障先看这三处。
+3. **健康检查不能用全局 `fetch`**：本机系统代理会劫持 `127.0.0.1`，必须 `node:http` + `app.commandLine.appendSwitch('no-proxy-server')`（`510bc0cd`）。
+4. **后端孤儿进程**：反复试错会留下 `java.exe` 抢会话库、拖慢冷启动（实测干净冷启动 3.5s）；启动前确认无残留，退出必须回收。
+5. **Electron 沙箱**：本机 Chromium 沙箱起不来（`GPU process launch failed: error_code=18`），必须 `--no-sandbox`（已在 `dev` 脚本）。
+6. **`ELECTRON_RUN_AS_NODE=1`**：宿主环境继承会让 `electron .` 变纯 Node；`desktop/scripts/dev.js` 已清理。
+
 ## 不许做的事
 
 同 plan §4：数据面不进 IPC；不改协议字段；不做自动更新/签名/多平台发布；不做多项目并行窗口。
