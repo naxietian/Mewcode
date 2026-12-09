@@ -32,7 +32,7 @@ let quitting = false;
 app.disableHardwareAcceleration();
 // 虚拟机和远程桌面里 GPU 进程可能拉不起来（error_code=18 → FATAL）。默认关 GPU；
 // 可用 MEWCODE_GPU_SWITCHES 覆盖（逗号分隔的 Chromium 开关，调试不同机器用）。
-const gpuSwitches = (process.env.MEWCODE_GPU_SWITCHES ?? 'disable-gpu').split(',').filter(Boolean);
+const gpuSwitches = (process.env.MEWCODE_GPU_SWITCHES ?? 'disable-gpu,disable-gpu-compositing').split(',').filter(Boolean);
 for (const name of gpuSwitches) app.commandLine.appendSwitch(name);
 
 // 启动早期崩溃也要留痕：主进程异常先写日志再退出。
@@ -238,6 +238,7 @@ async function shutdown(): Promise<void> {
 
 app.whenReady().then(async () => {
   config = loadConfig();
+  logLine('main', `gpu switches=${gpuSwitches.join('|')} argv=${process.argv.slice(1).join(' ')}`);
   registerIpc({
     selectProject: async () => {
       const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
