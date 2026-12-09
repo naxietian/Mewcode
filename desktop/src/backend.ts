@@ -4,6 +4,7 @@
  */
 import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
+import { get as httpGet } from 'node:http';
 
 export interface SpawnPlan {
   args: string[];
@@ -31,6 +32,21 @@ export interface StopOptions {
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * 健康检查走 node:http，而不是全局 fetch：
+ * Electron 主进程的 fetch 在部分机器上会带上系统代理，127.0.0.1 被代理转发后恒失败。
+ */
+function httpHealth(url: string): Promise<{ ok: boolean; status: number }> {
+  return new Promise((resolve, reject) => {
+    const req = httpGet(url, (res) => {
+      res.resume();
+      resolve({ ok: res.statusCode === 200, status: res.statusCode ?? 0 });
+    });
+    req.setTimeout(2000, () => req.destroy(new Error('health check timeout')));
+    req.on('error', reject);
+  });
+}
 
 /** 32 位十六进制，一次一换；同步生成，避免启动竞态。 */
 export function newToken(): string {
@@ -69,7 +85,7 @@ export async function waitHealthy(
 ): Promise<void> {
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const intervalMs = opts.intervalMs ?? 250;
-  const fetchImpl = opts.fetchImpl ?? ((url: string) => fetch(url));
+  const fetchImpl = opts.fetchImpl ?? ((url: string) => httpHealth(url));
   const sleep = opts.sleep ?? defaultSleep;
   const isAlive = opts.isAlive ?? (() => true);
   const deadline = Date.now() + timeoutMs;

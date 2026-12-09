@@ -40,6 +40,8 @@ try {
 // 虚拟机和远程桌面里 GPU 进程常拉不起来（error_code=18 → FATAL 直接退出）。
 // 这个界面不需要 GPU，启动前统一关硬件加速，走软件渲染。
 app.disableHardwareAcceleration();
+// 本机代理软件常把 127.0.0.1 也走了代理，导致窗口加载本机 UI 失败；壳只访问回环，直连即可。
+app.commandLine.appendSwitch('no-proxy-server');
 // 虚拟机和远程桌面里 GPU 进程可能拉不起来（error_code=18 → FATAL）。默认关 GPU；
 // 可用 MEWCODE_GPU_SWITCHES 覆盖（逗号分隔的 Chromium 开关，调试不同机器用）。
 const gpuSwitches = (process.env.MEWCODE_GPU_SWITCHES ?? 'disable-gpu,disable-gpu-compositing').split(',').filter(Boolean);
