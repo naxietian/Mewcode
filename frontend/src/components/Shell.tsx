@@ -26,8 +26,6 @@ export function Shell(props: {
   children: ReactNode;
   footer?: ReactNode;
   onNewSession?: () => void;
-  /** 压测入口：往时间线灌 N 个本地块，不发后端。 */
-  onSeed?: (n: number) => void;
 }) {
   const sessions = useSessionStore((s) => s.sessions);
   const currentId = useSessionStore((s) => s.currentId);
@@ -57,17 +55,6 @@ export function Shell(props: {
           onClick={() => props.onNewSession?.()}
         >
           ＋ 新会话
-        </Button>
-        <Button
-          size="compact-xs"
-          variant="subtle"
-          color="gray"
-          mb="xs"
-          fullWidth
-          data-testid="seed-1000"
-          onClick={() => props.onSeed?.(1000)}
-        >
-          压测：+1000 块
         </Button>
         <ScrollArea>
           <Stack gap={2}>

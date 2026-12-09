@@ -105,8 +105,8 @@ POST /messages
 { "content": "…", "conversationId": "可选" }
 ```
 
-- 202 → `{ "accepted": true, "seq": 当前最新 }`；后续全部经 SSE 下发。
-- 生成中重复提交：排队或 409（`code: busy`），**待定**；v1 建议 409 + 前端禁用发送。
+- 202 → `{ "accepted": true, "seq": 当前最新 }`；后续全部经 SSE 下发（服务端会先发一条 `replay_user` 进缓冲，刷新后可恢复用户气泡）。
+- 生成中重复提交：**409**（`code: busy`），前端提示"上一轮还在执行"。
 
 ### 5.3 会话
 

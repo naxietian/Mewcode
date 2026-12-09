@@ -54,6 +54,8 @@ export class Connection {
   private wsTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
   private gap = false;
+  /** 每次 start/reconnect 自增；旧循环发现代际变化就退出，避免双重循环。 */
+  private epoch = 0;
 
   constructor(options: ConnectionOptions) {
     const { baseUrl = '', connectSse, openWs, sleep, ...rest } = options;
@@ -73,14 +75,27 @@ export class Connection {
   start(initialLastEventId?: number): void {
     if (!this.stopped) return;
     this.stopped = false;
+    this.epoch += 1;
     if (initialLastEventId) this.seq.seed(initialLastEventId);
     this.stopCtrl = new AbortController();
     this.openWs();
-    void this.sseLoop(this.stopCtrl.signal);
+    void this.sseLoop(this.stopCtrl.signal, this.epoch);
+  }
+
+  /** 网络恢复时立即重连（打断当前的退避等待），不必等 SSE 心跳超时。 */
+  reconnect(): void {
+    if (this.stopped) return;
+    this.epoch += 1;
+    const epoch = this.epoch;
+    this.stopCtrl?.abort();
+    this.stopCtrl = new AbortController();
+    this.openWs();
+    void this.sseLoop(this.stopCtrl.signal, epoch);
   }
 
   stop(): void {
     this.stopped = true;
+    this.epoch += 1;
     this.stopCtrl?.abort();
     if (this.wsTimer) {
       clearTimeout(this.wsTimer);
@@ -130,9 +145,9 @@ export class Connection {
     this.opts.onEvent(env);
   }
 
-  private async sseLoop(signal: AbortSignal): Promise<void> {
+  private async sseLoop(signal: AbortSignal, epoch: number): Promise<void> {
     let delay = BASE_DELAY;
-    while (!this.stopped) {
+    while (!this.stopped && epoch === this.epoch) {
       this.opts.onStatus?.('connecting');
       const lastId = this.seq.lastEventId;
       try {
@@ -153,7 +168,7 @@ export class Connection {
         }
         // 其余（网络错误/5xx）走退避
       }
-      if (this.stopped) break;
+      if (this.stopped || epoch !== this.epoch) break;
 
       if (this.gap) {
         this.gap = false;

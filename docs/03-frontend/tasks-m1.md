@@ -30,6 +30,12 @@
 | 22 | 停止按钮（WS `cancel`） | `Composer.tsx`、`App.tsx` | `Composer.test.tsx` + 手工 AC7 | ✅ |
 | 23 | 未连接可输入、仅禁用发送 | `Composer.tsx` | `Composer.test.tsx` | ✅ |
 | 24 | `Exit code N` 判失败标红 + PowerShell UTF-8 | `ToolCard.tsx`、`BashTool.java` | `ToolCard.test.tsx` + 手工 AC3 | ✅ |
+| 25 | 切会话保留完整事件缓冲（工具/追问/审批卡） | `RemoteServer.switchToSession` / `sessionBuffers` | 手工 AC3 切会话 | ✅（2026-12-09） |
+| 26 | 重启后从磁盘回放工具链 | `RemoteServer.replayMessages` | 手工 AC3 | ✅ |
+| 27 | `ask_user_response` 发 `{问题:答案}` 对象 | `App.tsx` | 手工 AC5 | ✅ |
+| 28 | 用户消息入事件流（`replay_user`）+ 生成中 409 | `RemoteServer`、`App.tsx` | `accept-m1` 步骤 6（frames 含 `replay_user`） | ✅ |
+| 29 | 历史回放恢复 usage；`offline/online` 立即改徽章并重连 | `App.tsx`、`lib/connection.ts`（`reconnect`） | 手工 AC6/AC7 | ✅ |
+| 30 | 删除侧栏压测按钮 | `Shell.tsx` | `Shell.test.tsx` | ✅ |
 
 ## 每任务固定动作
 

@@ -19,10 +19,10 @@
 
 ## 当前阶段
 
-阶段 1（浏览器闭环）**代码与自动验收已完成**（2026-12-09 14:36，自动 7/7、前端 77 passed），**手工 AC1–AC9 待用户复测**，见 `docs/03-frontend/checklist-v1.md`。
+阶段 1（浏览器闭环）**代码与自动验收已完成**（2026-12-09 15:18，自动 7/7、前端 79 passed），**手工 AC1–AC9 待用户第三轮复测**，见 `docs/03-frontend/checklist-v1.md`。
 
-- 分支 `feat/m1-web`，Task 1–24 全部提交，工作区干净。
-- 2026-12-09 第四轮修复（用户复测反馈）：审批/追问结算状态随历史回放（刷新后旧卡置灰、按钮禁用）、WS 断线 1s 自动重连（此前上行消息静默丢失）、状态栏与 `usage` 真实用量、流式中"停止"按钮（WS `cancel`）、未连接时输入框仍可打字、`Exit code N` 判失败标红、PowerShell 输出改 UTF-8。
+- 分支 `feat/m1-web`，Task 1–30 全部提交，工作区干净。
+- 2026-12-09 第五轮修复（用户第二轮复测）：切会话工具卡消失 → 会话事件缓冲留存 + 磁盘回放工具链；`ask_user_response` 改发 `{问题:答案}` 对象（此前数组被后端静默丢弃）；用户消息发布 `replay_user` 进事件流（刷新后用户气泡不丢）；历史回放恢复 `usage`；监听 `offline/online` 让徽章立刻变"重连中"并主动重连；删除侧栏压测按钮。
 - `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-08 21:15，最新一轮）：前端 **72** passed、1000 块渲染 777ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=27 latest=27。
 - 三轮修复的真问题：
   1. Javalin `SseHandler` 回调返回即关连接 → `ServletSseSink`。
@@ -37,7 +37,7 @@
 - **多会话已补**：`GET/POST /sessions`、`POST /sessions/{id}/activate`，侧栏「＋ 新会话」+ 点击切换，切换时回放 user/assistant 文本（工具块暂不回放）。
 - **日志**：`RemoteServer` 自带控制台日志（`log()`，前缀 `[HH:mm:ss]`）——访问日志（Javalin `requestLogger`，含 status/耗时）、SSE 建连/断开、用户消息/回合结束、工具调用/结果、审批请求/答复、LoopComplete、Agent 错误、会话新建/切换。项目依赖 `slf4j-nop`，Javalin/Jetty 自己的 slf4j 日志被丢弃；要看它们需换 `slf4j-simple`（要用户同意）。
 - **打包陷阱**：`shadowJar` 不依赖 `npm run build`，改前端后必须先 `npm run build` 再打包。
-- **下一步**：用户按 checklist 复测（重点 AC3-3 标红、AC4-4 刷新后置灰、AC5 提交→刷新→已提交、AC6 用量数字、AC7 停止按钮、AC8 打字）→ 填结果 → 阶段 2（Electron 壳）规划。
+- **下一步**：用户用 15:18 的 jar 第三轮复测（重点 AC3 切会话工具卡、AC5 提交后模型回复、AC5 刷新后用户气泡、AC6 用量、AC7 停止/断网徽章、AC8 打字）→ 填结果 → 阶段 2（Electron 壳）规划。
 
 ## 已冻结的决策（改动须写 ADR，不得直接改）
 

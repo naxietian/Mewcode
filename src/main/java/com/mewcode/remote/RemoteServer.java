@@ -49,6 +49,7 @@ import io.javalin.websocket.WsContext;
 
 import com.mewcode.remote.protocol.ApprovalRegistry;
 import com.mewcode.remote.protocol.EventCodec;
+import com.mewcode.remote.protocol.EventEnvelope;
 import com.mewcode.remote.protocol.JavalinSseSink;
 import com.mewcode.remote.protocol.ServletSseSink;
 import com.mewcode.remote.protocol.ServerToken;
@@ -89,6 +90,11 @@ public class RemoteServer {
     // ── 下行事件（SSE）与审批归属 ──────────────────────────────────────
     private SseHub hub = new SseHub(4096, "pending");
     private final ApprovalRegistry approvals = new ApprovalRegistry();
+    /**
+     * 切走的会话保留一份事件缓冲：切回来时原样重放，工具卡/追问卡/审批卡都还在。
+     * 只在进程内有效；重启后回退到磁盘消息回放。
+     */
+    private final Map<String, List<EventEnvelope>> sessionBuffers = new ConcurrentHashMap<>();
     private final ServerToken serverToken = new ServerToken();
 
     // ── Agent 核心组件 ────────────────────────────────────────────────
@@ -272,6 +278,10 @@ public class RemoteServer {
                 .get("/approvals", ctx -> ctx.json(Map.of("pending", approvals.pendingIds())))
                 // 上行指令走 REST（SSE 是单向的，WebSocket 只留兼容的实时指令通道）
                 .post("/messages", ctx -> {
+                    if (streaming) {
+                        ctx.status(409).json(Map.of("error", "busy"));
+                        return;
+                    }
                     Map<?, ?> body = ctx.bodyAsClass(Map.class);
                     Object content = body.get("content");
                     if (!(content instanceof String text) || text.isBlank()) {
@@ -583,6 +593,8 @@ public class RemoteServer {
         streamThread = Thread.currentThread();
         long startedAt = System.currentTimeMillis();
         log("用户消息 session=%s 长度=%d", sessionId, content.length());
+        // 让用户消息也进事件流：刷新页面时才能从缓冲里恢复用户气泡
+        publish("replay_user", Map.of("text", content));
         String workDir = System.getProperty("user.dir");
         SessionManager.saveMessage(workDir, sessionId, "user", content);
         conversation.addUserMessage(content);
@@ -1107,16 +1119,60 @@ public class RemoteServer {
         return list;
     }
 
-    /** 切到某个会话：重建对话、换 sessionId/文件历史/事件总线，再把历史消息灌进新总线。 */
+    /** 切到某个会话：重建对话、换 sessionId/文件历史/事件总线，再把历史灌进新总线。 */
     private void switchToSession(String targetId, List<SessionManager.SessionMessage> messages) {
+        // 先把当前会话的完整事件流留档：切回来时工具卡/追问卡/审批卡才不丢
+        List<EventEnvelope> previous = hub.buffered();
+        if (!previous.isEmpty()) {
+            sessionBuffers.put(sessionId, previous);
+            trimSessionBuffers();
+        }
+
         resetSession(targetId, SessionManager.rebuildConversation(messages));
+
+        List<EventEnvelope> cached = sessionBuffers.get(targetId);
+        if (cached != null && !cached.isEmpty()) {
+            for (EventEnvelope frame : cached) {
+                publish(frame.type(), frame.data());
+            }
+            return;
+        }
+        replayMessages(messages);
+    }
+
+    /** 进程内没留档（如重启后）时，从磁盘消息重建：文本 + 工具调用链。 */
+    private void replayMessages(List<SessionManager.SessionMessage> messages) {
         for (var m : messages) {
             String text = m.content() == null ? "" : m.content();
             switch (m.role()) {
                 case "user" -> publish("replay_user", Map.of("text", text));
                 case "assistant" -> publish("replay_assistant", Map.of("text", text));
-                default -> { /* 工具/系统消息暂不回放 */ }
+                default -> { /* 工具/系统消息在下面按块回放 */ }
             }
+            for (var tu : m.toolUses()) {
+                publish("tool_use", Map.of(
+                        "toolId", tu.toolUseId() == null ? "" : tu.toolUseId(),
+                        "toolName", tu.toolName() == null ? "" : tu.toolName(),
+                        "args", tu.arguments() == null ? Map.of() : tu.arguments()));
+            }
+            for (var tr : m.toolResults()) {
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("toolId", tr.toolUseId() == null ? "" : tr.toolUseId());
+                data.put("output", tr.content() == null ? "" : tr.content());
+                data.put("isError", tr.isError());
+                publish("tool_result", data);
+            }
+        }
+    }
+
+    private void trimSessionBuffers() {
+        if (sessionBuffers.size() <= 32) {
+            return;
+        }
+        var it = sessionBuffers.keySet().iterator();
+        if (it.hasNext()) {
+            it.next();
+            it.remove();
         }
     }
 

@@ -139,6 +139,15 @@ export default function App() {
         const history = await api.history(currentId);
         if (cancelled) return;
         history.events.forEach((env) => apply(env));
+        // 刷新/切会话后保留最近一次用量（否则状态栏回到"用量 —"）
+        for (let i = history.events.length - 1; i >= 0; i--) {
+          const env = history.events[i]!;
+          if (env.type === 'usage') {
+            const u = env.data as { inputTokens?: number; outputTokens?: number };
+            setUsage({ input: u.inputTokens ?? 0, output: u.outputTokens ?? 0 });
+            break;
+          }
+        }
         // 刷新后旧审批/追问卡按服务端结算记录置灰，按钮不再出现
         const settled: Record<string, Decision> = {};
         for (const [id, verdict] of Object.entries(history.settledPermissions ?? {})) {
@@ -175,11 +184,14 @@ export default function App() {
 
   async function handleSend(text: string) {
     if (!token) return;
-    pushLocal({ kind: 'user', text });
     try {
       await api.sendMessage(text);
       setLastError(null);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setBanner('上一轮还在执行，等它结束再发');
+        return;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       setLastError(msg);
       pushLocal({ kind: 'error', text: `发送失败：${msg}` });
@@ -212,7 +224,9 @@ export default function App() {
   }
 
   function handleAnswer(id: string, answers: Answer[]) {
-    const sent = connRef.current?.sendUp({ type: 'ask_user_response', id, answers: answers.map((a) => a.answer) });
+    // 后端 AskUserTool 要 {问题: 答案} 的 map；发数组会被 Jackson 当 List 而静默丢弃
+    const payload = Object.fromEntries(answers.map((a) => [a.question, a.answer]));
+    const sent = connRef.current?.sendUp({ type: 'ask_user_response', id, answers: payload });
     if (!sent) {
       setLastError('连接已断开，答案还没发出——等顶部显示"已连接"后再点提交');
       return;
@@ -239,11 +253,26 @@ export default function App() {
     }
   }
 
-  // 压测入口：?seed=1000 打开时自动灌 1000 块（侧栏也有按钮，不依赖 URL）
+  // 压测入口：?seed=1000 打开时自动灌 1000 块（侧栏按钮已按用户要求移除）
   useEffect(() => {
     if (seed) seedBlocks(seed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed]);
+
+  // 浏览器告诉我们断网/恢复时立刻反映到徽章，不等 SSE 心跳超时
+  useEffect(() => {
+    const offline = () => setLink('reconnecting');
+    const online = () => {
+      setLink('reconnecting');
+      connRef.current?.reconnect();
+    };
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    return () => {
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
+    };
+  }, []);
 
   if (!token) {
     return (
@@ -288,7 +317,6 @@ export default function App() {
         <Shell
           link={link}
           onNewSession={() => void handleNewSession()}
-          onSeed={seedBlocks}
           footer={
             <>
               <StatusBar sessionId={currentId} blocks={blocks.length} usage={usage} />

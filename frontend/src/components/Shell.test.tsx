@@ -51,17 +51,15 @@ describe('Shell（三栏骨架）', () => {
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
-  it('压测按钮灌 1000 块（不依赖 URL 令牌）', () => {
-    const onSeed = vi.fn();
+  it('侧栏不再有压测按钮（按用户要求在 AC8 后移除）', () => {
     render(
       <MantineProvider>
-        <Shell link="online" onSeed={onSeed}>
+        <Shell link="online">
           <div>时间线</div>
         </Shell>
       </MantineProvider>,
     );
-    fireEvent.click(screen.getByTestId('seed-1000'));
-    expect(onSeed).toHaveBeenCalledWith(1000);
+    expect(screen.queryByTestId('seed-1000')).not.toBeInTheDocument();
   });
 
   it('状态文案三种取值', () => {
