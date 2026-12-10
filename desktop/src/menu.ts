@@ -1,4 +1,5 @@
 import { Menu, type MenuItemConstructorOptions } from 'electron';
+import type { ThemeSource } from './config';
 
 export interface MenuDeps {
   onSelectProject: () => void;
@@ -7,6 +8,8 @@ export interface MenuDeps {
   onOpenLogs: () => void;
   onViewLogs: () => void;
   onTestTray: () => void;
+  onSetTheme: (theme: ThemeSource) => void;
+  themeSource: ThemeSource;
   onQuit: () => void;
 }
 
@@ -37,6 +40,15 @@ export function buildMenu(deps: MenuDeps): Menu {
     submenu: [
       { role: 'reload', label: '重新加载' },
       { role: 'toggleDevTools', label: '开发者工具' },
+      { type: 'separator' },
+      {
+        label: '外观',
+        submenu: [
+          { label: '跟随系统', type: 'radio', checked: deps.themeSource === 'system', click: () => deps.onSetTheme('system') },
+          { label: '浅色', type: 'radio', checked: deps.themeSource === 'light', click: () => deps.onSetTheme('light') },
+          { label: '深色', type: 'radio', checked: deps.themeSource === 'dark', click: () => deps.onSetTheme('dark') },
+        ],
+      },
       { type: 'separator' },
       { role: 'resetZoom', label: '实际大小' },
       { role: 'zoomIn', label: '放大' },

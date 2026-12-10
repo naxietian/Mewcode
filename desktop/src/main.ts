@@ -2,7 +2,7 @@
  * 主进程：单实例 → 读配置 → 起后端（空闲端口 + 注入令牌）→ 等 /healthz → 开会话窗口。
  * 退出时先关后端再退；静态页与数据面都来自本机 jar，壳不碰协议。
  */
-import { app, BrowserWindow, clipboard, dialog, Menu, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, shell } from 'electron';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -543,7 +543,9 @@ app.whenReady().then(async () => {
   try {
     config = loadConfig();
     runtimeHome = resolveRuntimeHome();
-    logLine('main', `home dir=${runtimeHome.dir} redirected=${runtimeHome.redirected}`);
+    // 外观跟随配置；前端用 prefers-color-scheme（Mantine auto），由 nativeTheme 驱动。
+    nativeTheme.themeSource = config.themeSource;
+    logLine('main', `home dir=${runtimeHome.dir} redirected=${runtimeHome.redirected} theme=${config.themeSource}`);
     registerIpc({
       selectProject: async () => {
         const parent = liveWindow();
@@ -639,6 +641,14 @@ function MenuSet(): void {
       tray?.displayBalloon({ title: 'mewcode', content: '托盘测试：看到这个气泡说明托盘已注册' });
     },
     onQuit: () => void shutdown(),
+    themeSource: config.themeSource,
+    onSetTheme: (themeSource) => {
+      config = { ...config, themeSource };
+      saveConfig(config);
+      nativeTheme.themeSource = themeSource;
+      MenuSet();
+      logLine('main', `theme=${themeSource}`);
+    },
   });
   Menu.setApplicationMenu(menu);
 }

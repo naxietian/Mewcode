@@ -208,3 +208,9 @@
 5. exe 图标/版本：`signAndEditExecutable:false` 时 electron-builder 不做 rcedit，已改为**先 `--win dir` 打包，再用缓存里的 `rcedit-x64.exe` 手工写 icon/FileDescription/ProductName/FileVersion，最后 `--prepackaged` 构建 NSIS**；实测 exe VersionInfo 变为 `mewcode / mewcode / 0.1.0`。rcedit 来自 `desktop\.cache\electron-builder\winCodeSign\<hash>\rcedit-x64.exe`（该目录 7z 解压需排除 `darwin`，否则符号链接报错）。
 - 产物：`desktop/release16/mewcode-0.1.0-setup.exe`（213,693,652B）。
 6. 主题：顶部原生菜单栏与深色界面不一致；用户要求"跟随系统 + 可自选黑白"。待实现（`nativeTheme.themeSource` + 前端 Mantine colorScheme + 视图菜单）。
+
+### 2026-12-10 外观菜单与安装页结论
+
+- 主题：`desktop/src/config.ts` 增 `themeSource`（system/light/dark，默认 system）；`main.ts` 启动时 `nativeTheme.themeSource = config.themeSource`，视图 → 外观 → 跟随系统/浅色/深色 三选一，切换即写配置并重建菜单；前端 `App.tsx` 改为 Mantine `defaultColorScheme="auto"`（`?theme=light|dark` 可强制），由 `prefers-color-scheme` 驱动，浏览器模式同样生效。前端 34 项、桌面 34 项测试绿。
+- 自绘目录页：electron-builder 的 `customPageAfterChangeDir` 钩子在本版本**不可用**——生成的脚本里 `!include installer.nsh` 排在 `assistedInstaller.nsh` 之后，钩子做 `!ifmacrodef` 时宏还没定义（加 `!warning` 探针确认从未展开），且宏在 `customHeader` 里展开只能插到 finish 页之后。结论：要么改 `node_modules` 模板（打包脚本打补丁，脆弱），要么保持现状。**现状**：目录页仍显示用户选的父目录，实际安装目录 = 父目录\mewcode，安装明细页会打印 `安装目录: …`。
+- `release17` 产物：`mewcode-0.1.0-setup.exe` 213,694,022B（带主题切换 + 新图标）。

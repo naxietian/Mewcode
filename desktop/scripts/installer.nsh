@@ -3,6 +3,8 @@
 ;
 ; 安装过程明细页：electron-builder 默认 ShowInstDetails nevershow，这里在全局作用域打开，
 ; 让向导的"安装"页显示文件解压/路径信息（用户反馈想要看到安装了什么）。
+
+
 !macro customHeader
   ShowInstDetails show
 !macroend

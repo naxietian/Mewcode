@@ -49,3 +49,9 @@ export const theme = createTheme({
     },
   },
 });
+export type AppColorScheme = 'light' | 'dark' | 'auto';
+
+/** ?theme=light|dark 可强制；缺省按系统（Mantine auto → prefers-color-scheme）。 */
+export function resolveColorScheme(raw: string | null | undefined): AppColorScheme {
+  return raw === 'light' || raw === 'dark' ? raw : 'auto';
+}

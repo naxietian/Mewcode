@@ -8,10 +8,13 @@ export interface WindowState {
   maximized: boolean;
 }
 
+export type ThemeSource = 'system' | 'light' | 'dark';
+
 export interface DesktopConfig {
   lastProject: string | null;
   recentProjects: string[];
   window: WindowState;
+  themeSource: ThemeSource;
 }
 
 export const MAX_RECENT = 5;
@@ -26,6 +29,7 @@ export const DEFAULT_CONFIG: DesktopConfig = {
   lastProject: null,
   recentProjects: [],
   window: { ...DEFAULT_WINDOW },
+  themeSource: 'system',
 };
 
 /** 最近项目：去重、最新的排最前、上限 5；空串/非绝对路径丢弃。 */
@@ -49,9 +53,12 @@ export function mergeConfig(raw: unknown): DesktopConfig {
   const w = (src.window ?? {}) as Partial<WindowState>;
   const width = Number.isFinite(w.width) && (w.width as number) >= 640 ? (w.width as number) : DEFAULT_WINDOW.width;
   const height = Number.isFinite(w.height) && (w.height as number) >= 480 ? (w.height as number) : DEFAULT_WINDOW.height;
+  const themeSource: ThemeSource =
+    src.themeSource === 'light' || src.themeSource === 'dark' ? src.themeSource : 'system';
   return {
     lastProject,
     recentProjects: normalizeRecent(recent, lastProject),
+    themeSource,
     window: {
       width,
       height,
