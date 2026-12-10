@@ -143,12 +143,12 @@ npm run dev
 1. 双击 `win-unpacked\mewcode.exe`（或安装后的快捷方式）。
 2. 预期：先弹「配置模型服务」窗口，字段：API Key、Base URL、模型名、协议、工作目录。
 3. 填 Key（Base URL 默认 `https://api.deepseek.com/v1`）→「保存并启动」。
-4. 预期：配置写到 `C:\Users\<你>\.mewcode\config.yaml`；随后主窗口打开，能发一条消息。
+4. 预期：配置写到用户级目录，随后主窗口打开，能发一条消息。位置按可写性自动选：`C:\Users\<你>\.mewcode\config.yaml` → `%LOCALAPPDATA%\mewcode-home\.mewcode\config.yaml` → 程序目录 `data\.mewcode\config.yaml` → `%TEMP%\mewcode-home\.mewcode\config.yaml`（`main.log` 里 `home dir=... redirected=` 会写明用了哪个）。
 5. 菜单「文件 → 设置 API Key…」能重新打开该窗口。
 6. 结果：☐ 通过 / ☐ 失败（哪一步：____）
 
 > **想让我帮你验时，把下面这段发给我（在项目目录开会话）：**
-> 「按 docs/03-frontend/checklist-m2.md 验 AC-E11：先备份并移走 ~/.mewcode/config.yaml，再启动 desktop\release2\win-unpacked\mewcode.exe，把设置窗截图/字段和写入后的 config.yaml 发我。」
+> 「按 docs/03-frontend/checklist-m2.md 验 AC-E11：先备份并移走 ~/.mewcode/config.yaml，再启动 desktop\release8\it\mewcode.exe --no-sandbox，把设置窗截图/字段和写入后的 config.yaml 发我。」
 
 ## 阶段 1 口径回归（壳内）
 
@@ -164,3 +164,4 @@ npm run dev
 - 自动项：☐ 全绿
 - 手工项：通过 ___ / 11
 - 阶段 2 判定：☐ 完成 / ☐ 未完成（原因：__________）
+

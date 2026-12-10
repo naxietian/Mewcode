@@ -5,7 +5,7 @@
 import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { backendUrl, buildSpawnPlan, newToken, pickPort, stopBackend, waitHealthy } from './backend';
 import { DEFAULT_CONFIG, type DesktopConfig, mergeConfig, normalizeRecent } from './config';
 import { createWindow } from './window';
@@ -53,24 +53,32 @@ interface RuntimeHome {
 }
 
 /**
- * 配置/会话的 home 目录。少数机器上第三方安全软件或 ACL 会拒绝对 `C:\Users\<name>\.mewcode`
- * 写文件（Electron 里表现为 EPERM），这时把后端 user.home 重定向到 LOCALAPPDATA 下，
- * 用 `-Duser.home` 让 jar 自己把配置/记忆/会话都放过去。
+ * 配置/会话的 home 目录。现场出现过连 `%USERPROFILE%\.mewcode` 和
+ * `%LOCALAPPDATA%\mewcode-home` 都写不进去（安全软件/受控文件夹访问拦 Electron），
+ * 所以按"用户目录 → 本地应用数据 → 程序目录旁 → TEMP"逐级探测，第一个可写的胜出，
+ * 再用 `-Duser.home` 让 jar 把配置/记忆/会话都放过去。
  */
 function resolveRuntimeHome(): RuntimeHome {
-  const real = app.getPath('home');
-  try {
-    const dir = join(real, '.mewcode');
-    mkdirSync(dir, { recursive: true });
-    const probe = join(dir, `.write-probe-${process.pid}`);
-    writeFileSync(probe, 'ok');
-    unlinkSync(probe);
-    return { dir: real, redirected: false };
-  } catch {
-    const alt = join(process.env.LOCALAPPDATA ?? app.getPath('temp'), 'mewcode-home');
-    mkdirSync(alt, { recursive: true });
-    return { dir: alt, redirected: true };
+  const candidates = [
+    app.getPath('home'),
+    join(process.env.LOCALAPPDATA ?? app.getPath('temp'), 'mewcode-home'),
+    join(dirname(process.execPath), 'data'),
+    join(process.env.TEMP ?? app.getPath('temp'), 'mewcode-home'),
+  ].filter(Boolean);
+  for (const [i, dir] of candidates.entries()) {
+    try {
+      const store = join(dir, '.mewcode');
+      mkdirSync(store, { recursive: true });
+      const probe = join(store, `.write-probe-${process.pid}`);
+      writeFileSync(probe, 'ok');
+      unlinkSync(probe);
+      return { dir, redirected: i > 0 };
+    } catch {
+      /* 试下一个 */
+    }
   }
+  // 全都不行就保持用户目录：后端会明确报"配置写不进去"，比静默改路径好排查。
+  return { dir: app.getPath('home'), redirected: false };
 }
 
 // 用户目录用 LOCALAPPDATA：现场的 %APPDATA%\mewcode-desktop 上出现过
@@ -490,4 +498,5 @@ app.on('before-quit', (event) => {
 app.on('window-all-closed', () => {
   // 留在托盘，不退出；只有菜单/托盘"退出"才真正结束（AC-E7）
 });
+
 
