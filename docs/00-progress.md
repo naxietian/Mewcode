@@ -193,3 +193,8 @@
 
 - 用户填完 Key 后实际已成功：日志 `setup required` → `setup result=saved` → `starting backend` → `page loaded`，`data\.mewcode\config.yaml` 已写，SSE 已连上。此前"没反应"的那次是双击了 `mewcode.exe`（沙箱崩溃且日志还没写，所以无痕迹）。
 - 防呆：`win-unpacked` 里加了 `双击这里启动-mewcode.cmd` 和 `mewcode.lnk`（带 `--no-sandbox`）；electron-builder 的 `extraFiles` 同步改名。
+
+### 观察项（记入阶段 3 再决定，2026-12-10 用户拍板）
+
+- **`--no-sandbox` 自动降级启动器**：目前安装包快捷方式恒带 `--no-sandbox`（兼容"Chromium 沙箱起不来"的机器，如本机 `0x80000003`）。代价是所有机器都关沙箱。阶段 3 可改为：快捷方式正常启动，外层启动器检测退出码 `0x80000003` 后用带参方式重启，正常机器保持沙箱开启。用户 2026-12-10 决定：先按现状（方案 1）走，此项留到阶段 3。
+- 卸载器由 electron-builder 生成：安装目录下 `Uninstall mewcode.exe`，并出现在「设置 → 应用」里；`deleteAppDataOnUninstall` 未开，用户目录 `~/.mewcode`（会话/配置）卸载后保留，需要彻底清理就手删。
