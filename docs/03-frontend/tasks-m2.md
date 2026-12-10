@@ -54,6 +54,8 @@
 - 安装向导 `runAfterFinish: false`：避免安装完自动拉起无参数 exe（会崩）。
 - 用户数据目录做写探测：`%LOCALAPPDATA%\mewcode-desktop` 不可写时退到 `%TEMP%\mewcode-desktop-data`；日志改写到 `userData\logs`（TEMP 在沙箱环境里也会被占）。
 - 托盘/窗口图标是 `tray.ts` 里的内联 16×16 PNG（不依赖外部文件）；exe 图标因 `signAndEditExecutable:false` 是 Electron 默认图标，正式发版在 CI 开签名+rcedit 后替换。
+- 安装目录页支持换盘（`allowToChangeInstallationDirectory: true`）；**目标目录建议先在资源管理器建好再选**（实测对不存在的自定义目录，NSIS 写 `Uninstall mewcode.exe` 会报"不能打开要写入的文件"）；路径尽量用 ASCII。
+- `installer.nsh` 用 `customHeader` 打开 `ShowInstDetails show`，安装页会显示安装目录/快捷方式明细（electron-builder 默认 `nevershow`）。
 
 ## 已知环境限制（本机实测，开工 Task 7–16 前必读）
 
