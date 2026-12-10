@@ -145,7 +145,7 @@ npm run dev
 3. 填 Key（Base URL 默认 `https://api.deepseek.com/v1`）→「保存并启动」。
 4. 预期：配置写到用户级目录，随后主窗口打开，能发一条消息。位置按可写性自动选：`C:\Users\<你>\.mewcode\config.yaml` → `%LOCALAPPDATA%\mewcode-home\.mewcode\config.yaml` → 程序目录 `data\.mewcode\config.yaml` → `%TEMP%\mewcode-home\.mewcode\config.yaml`（`main.log` 里 `home dir=... redirected=` 会写明用了哪个）。
 5. 菜单「文件 → 设置 API Key…」能重新打开该窗口。
-6. 结果：☐ 通过 / ☐ 失败（哪一步：____）
+6. 结果：☐ 通过 / ☐ 失败（哪一步：__通过，但是有需要改的地方：工作目录随便选一个空目录 → 「保存并启动」（并不能随便选是固定死的，改为可选择任意工作目录）__）
 
 > **想让我帮你验时，把下面这段发给我（在项目目录开会话）：**
 > 「按 docs/03-frontend/checklist-m2.md 验 AC-E11：先备份并移走 ~/.mewcode/config.yaml，再启动 desktop\release8\it\mewcode.exe --no-sandbox，把设置窗截图/字段和写入后的 config.yaml 发我。」

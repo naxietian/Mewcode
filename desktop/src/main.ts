@@ -99,15 +99,18 @@ function writable(dir: string): boolean {
 }
 
 function pickUserDataRoot(): string {
+  // 现场机器的安全软件会拦 Electron 写整个用户目录（含 %TEMP%），所以 userData 也要有
+  // "程序目录旁"兜底，否则日志、窗口尺寸、lastProject 全部静默丢在不可写路径里。
   const candidates = [
     join(process.env.LOCALAPPDATA ?? '', 'mewcode-desktop'),
+    join(dirname(process.execPath), 'data', 'userdata'),
     join(process.env.TEMP ?? '.', 'mewcode-desktop-data'),
   ].filter((p) => p && !p.startsWith('mewcode-desktop/'));
 
   for (const dir of candidates) {
     if (writable(dir)) return dir;
   }
-  return candidates[candidates.length - 1] ?? join(process.env.TEMP ?? '.', 'mewcode-desktop-data');
+  return candidates[0]!;
 }
 
 try {
