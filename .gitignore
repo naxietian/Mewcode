@@ -24,10 +24,19 @@ frontend/dist/
 # 桌面壳
 desktop/node_modules/
 desktop/dist/
+desktop/build/
 desktop/release/
+desktop/release3/
+desktop/release4/
+desktop/.cache/
 desktop/smoke.out
 desktop/o.txt
 desktop/e.txt
+desktop/*.log
+desktop/.ud-*
+
+# 根目录调试残留
+/*.txt
 
 # 执行计划用的临时账本（git 历史才是记录）
 .superpowers/

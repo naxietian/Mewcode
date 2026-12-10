@@ -1,0 +1,44 @@
+# 阶段 2 打包：Electron 壳 + jlink 运行时 + 同一个 fat jar。
+# 数据面仍由 jar 提供，壳只负责进程/窗口；不放宽任何安全开关。
+appId: com.mewcode.desktop
+productName: mewcode
+copyright: mewcode
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**
+  - package.json
+
+extraResources:
+  # jlink 产物：main.ts 里按 resources/runtime/bin/java.exe 找
+  - from: build/jre
+    to: runtime
+  # 前端已打进 jar 的 web/，这里只放 jar，避免重复拷 frontend/dist
+  - from: ../build/libs/mewcode.jar
+    to: mewcode.jar
+
+asar: true
+
+win:
+  # 不签名、不改 exe 资源：这台机器上 winCodeSign 的 7z 解压（含符号链接）失败，
+  # 关掉后跳过 rcedit/signtool，exe 用 Electron 默认图标；正式发版再在 CI 上开启。
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: mewcode
+  uninstallDisplayName: mewcode
+
+publish: null

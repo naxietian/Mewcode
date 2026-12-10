@@ -4,7 +4,7 @@
 > 规则：每通过一个审批点，更新本文件的「当前阶段 / 已完成 / 下一步」三节。
 
 **项目**：mewcode-java 可视化前端 v1（TUI 内核已有，补 Web 前端 + Electron 壳）
-**更新**：2026-12-08
+**更新**：2026-12-10
 
 ## 协作约定（任何会话、任何分叉都必须遵守）
 
@@ -19,7 +19,16 @@
 
 ## 当前阶段
 
-阶段 2（Electron 壳）**执行中**：Task 1–6 已完成并提交（脚手架、端口、令牌注入、后端启动/就绪/回收；desktop 13 tests、tsc 0、后端全量绿、真 jar 令牌与 Origin/CSP 实测通过）。**窗口已在本机真实启动成功**（2026-12-09 21:43，管理员运行 `desktop\start-dev.cmd`：`main.log` 显示 `ready → window created → page loaded` 4.5s；`backend.log` 显示 `/healthz 200`、`/sessions 200`、`SSE 连接建立`；界面顶栏「已连接」、左侧会话列表正常）。下一步 Task 7（单实例聚焦、菜单、托盘）。
+阶段 2（Electron 壳）**执行中，Task 1–15 代码已落地并提交**（2026-12-10）：
+- Task 7–12 主进程：窗口/外链、单实例、菜单/托盘、项目选择 IPC、preload 安全面、崩溃弹窗+后端重启；`desktop` 13 tests 绿、`tsc --noEmit` 0 错。
+- Task 13/14 打包链路已打通：jlink（`java.se` 聚合模块，60.9 MB）+ electron-builder + NSIS。产物在 `desktop\release3\`：
+  - `win-unpacked\`（`mewcode.exe` + `resources\{app.asar, mewcode.jar 84.6 MB, runtime\bin\java.exe}`）
+  - `mewcode-0.1.0-setup.exe`（213.7 MB，**安装向导版**，用户双击验证）
+- 打包必须带的环境（否则失败）：`TEMP/TMP` 指到存在的目录；`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`；`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE` 指到 `desktop\.cache\`；`ELECTRON_BUILDER_BINARIES_MIRROR` 同上。`electron-builder.yml` 里 `win.signAndEditExecutable: false`（跳过无签名的 rcedit/签名步骤，正式发版在 CI 开）。
+- **手工待验**（本会话 shell 起不了 GUI、静默安装被系统拦截 exit 2）：Task 7/8/9/11/12 的窗口行为、Task 14 安装向导、Task 16 AC-E1–E10。纯逻辑已自动验证：Task 13 用 `7za l` 确认安装包含 268 文件（含 java.exe/jar/asar）。
+- 下一步：用户在正常桌面跑 `desktop\release3\win-unpacked\mewcode.exe` 或安装包，按 `checklist-m2.md` 验收；通过后勾 tasks-m2 剩余项、提交收尾。
+
+阶段 1 已完成（见下方历史）。
 
 - 分支 `feat/m2-electron`（从 `feat/m1-web` 切出，最新提交 `de15e9be`），阶段 2 文档已批准。
 - **已知环境限制（必须遵守，用户 2026-12-09 明确要求写进文档）**：
