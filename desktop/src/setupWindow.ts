@@ -1,0 +1,135 @@
+/**
+ * 首次启动 / 设置 API Key 的独立窗口。
+ * 页面是内联 HTML（data: URL），只通过 preload 暴露的 mewcodeSetup 回传，不碰后端。
+ */
+import { BrowserWindow, ipcMain, screen } from 'electron';
+import type { SetupValues } from './setup';
+
+function html(defaults: Partial<SetupValues>): string {
+  const d = JSON.stringify(defaults).replace(/</g, '\\u003c');
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>mewcode 设置</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px 24px; background: #14161a; color: #e6e8eb;
+         font: 13px/1.6 "Microsoft YaHei UI", "Segoe UI", sans-serif; }
+  h1 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+  p.sub { margin: 0 0 16px; color: #9aa0a6; font-size: 12px; }
+  label { display: block; margin: 10px 0 4px; color: #c8ccd0; font-size: 12px; }
+  input, select { width: 100%; padding: 7px 9px; border: 1px solid #33383f; border-radius: 6px;
+          background: #1b1e23; color: #e6e8eb; font: inherit; outline: none; }
+  input:focus, select:focus { border-color: #3b82f6; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .hint { color: #8b9096; font-size: 11px; margin-top: 3px; }
+  .err { color: #f87171; font-size: 12px; min-height: 18px; margin-top: 10px; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  button { padding: 7px 16px; border-radius: 6px; border: 1px solid #33383f;
+           background: #23262b; color: #e6e8eb; font: inherit; cursor: pointer; }
+  button.primary { background: #2563eb; border-color: #2563eb; }
+  button:disabled { opacity: .5; cursor: default; }
+</style></head><body>
+<h1>配置模型服务</h1>
+<p class="sub">填一次即可，保存在 ~/.mewcode/config.yaml。之后可从菜单「文件 → 设置 API Key…」修改。</p>
+<label>API Key</label>
+<input id="apiKey" type="password" placeholder="sk-..." autofocus>
+<label>Base URL</label>
+<input id="baseUrl">
+<label>模型名</label>
+<input id="model">
+<div class="row">
+  <div><label>协议</label>
+    <select id="protocol">
+      <option value="openai-compat">openai-compat（DeepSeek/Kimi/GLM 等）</option>
+      <option value="openai">openai</option>
+      <option value="anthropic">anthropic</option>
+    </select></div>
+</div>
+<label>工作目录</label>
+<input id="workspace">
+<div class="hint">后端以这个目录为工作区；文件和会话都记在这里。</div>
+<div class="err" id="err"></div>
+<div class="actions">
+  <button id="cancel">退出</button>
+  <button id="save" class="primary">保存并启动</button>
+</div>
+<script>
+  const d = ${d};
+  const $ = (id) => document.getElementById(id);
+  $('apiKey').value = d.apiKey || '';
+  $('baseUrl').value = d.baseUrl || 'https://api.deepseek.com/v1';
+  $('model').value = d.model || 'deepseek-v4.1-flash-1017';
+  $('protocol').value = d.protocol || 'openai-compat';
+  $('workspace').value = d.workspace || '';
+  $('cancel').onclick = () => window.mewcodeSetup.cancel();
+  $('save').onclick = async () => {
+    const err = $('err');
+    const v = {
+      apiKey: $('apiKey').value,
+      baseUrl: $('baseUrl').value,
+      model: $('model').value,
+      protocol: $('protocol').value,
+      workspace: $('workspace').value,
+    };
+    if (!v.apiKey.trim()) { err.textContent = '请填写 API Key'; return; }
+    err.textContent = '';
+    $('save').disabled = true;
+    const r = await window.mewcodeSetup.save(v);
+    if (r && r.error) { err.textContent = r.error; $('save').disabled = false; }
+  };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.mewcodeSetup.cancel(); });
+</script>
+</body></html>`;
+}
+
+export interface SetupWindowOptions {
+  preloadPath: string;
+  defaults: Partial<SetupValues>;
+}
+
+/** 打开设置窗并等待结果；取消/关闭返回 null。 */
+export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues | null> {
+  return new Promise((resolve) => {
+    const area = screen.getPrimaryDisplay().workAreaSize;
+    const win = new BrowserWindow({
+      width: 540,
+      height: 560,
+      x: Math.round((area.width - 540) / 2),
+      y: Math.round((area.height - 560) / 2),
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      title: 'mewcode 设置',
+      backgroundColor: '#14161a',
+      autoHideMenuBar: true,
+      show: false,
+      webPreferences: {
+        preload: opts.preloadPath,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    let settled = false;
+    const done = (value: SetupValues | null): void => {
+      if (settled) return;
+      settled = true;
+      ipcMain.removeHandler('setup:save');
+      ipcMain.removeListener('setup:cancel', onCancel);
+      if (!win.isDestroyed()) win.close();
+      resolve(value);
+    };
+    const onCancel = (): void => done(null);
+    ipcMain.handle('setup:save', (_e, values: SetupValues) => {
+      done(values);
+      return { ok: true };
+    });
+    ipcMain.on('setup:cancel', onCancel);
+    win.on('closed', () => done(null));
+    win.once('ready-to-show', () => win.show());
+    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html(opts.defaults)));
+  });
+}

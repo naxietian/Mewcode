@@ -12,6 +12,17 @@ import { createWindow } from './window';
 import { buildMenu } from './menu';
 import { createTray } from './tray';
 import { registerIpc } from './ipc';
+import {
+  DEFAULT_BASE_URL,
+  DEFAULT_MODEL,
+  DEFAULT_PROTOCOL,
+  defaultWorkspace,
+  hasProviderConfig,
+  validateSetup,
+  writeUserConfig,
+  type SetupValues,
+} from './setup';
+import { showSetupWindow } from './setupWindow';
 
 interface Backend {
   child: ChildProcess | null;
@@ -171,40 +182,65 @@ function javaPath(): string {
 }
 
 function hasProjectConfig(dir: string): boolean {
-  return existsSync(join(dir, '.mewcode', 'config.yaml')) || existsSync(join(dir, '.mewcode', 'config.yml'));
+  return hasProviderConfig(dir);
 }
 
-/** 打包版首启没有 lastProject 时，主目录里通常没有配置；弹框让用户选项目目录。 */
+/**
+ * 打包版首次启动：用户主目录下也没有 ~/.mewcode/config.yaml 时，先弹设置窗。
+ * 保存后写用户级配置，工作目录独立于程序安装目录，升级/卸载不丢。
+ */
+async function runSetup(): Promise<boolean> {
+  const home = app.getPath('home');
+  const defaults: Partial<SetupValues> = {
+    protocol: DEFAULT_PROTOCOL,
+    baseUrl: DEFAULT_BASE_URL,
+    model: DEFAULT_MODEL,
+    workspace: config.lastProject ?? defaultWorkspace(home),
+  };
+  for (;;) {
+    const values = await showSetupWindow({ preloadPath: join(__dirname, 'setup-preload.js'), defaults });
+    if (!values) return false;
+    const err = validateSetup(values);
+    if (err) {
+      await dialog.showMessageBox({ type: 'warning', title: '配置不完整', message: err });
+      continue;
+    }
+    const path = writeUserConfig(home, values);
+    mkdirSync(values.workspace, { recursive: true });
+    saveConfig({ ...config, lastProject: values.workspace });
+    logLine('main', `setup written ${path} workspace=${values.workspace}`);
+    return true;
+  }
+}
+
+function hasAnyProviderConfig(): boolean {
+  const home = app.getPath('home');
+  const dirs = [process.env.MEWCODE_PROJECT, config.lastProject, home, join(app.getAppPath(), '..')].filter(
+    (d): d is string => Boolean(d),
+  );
+  return dirs.some(hasProjectConfig);
+}
+
+/**
+ * 后端 cwd：打包版固定用工作区（用户主目录或上次项目），不再要求项目本身带 config.yaml；
+ * 开发态仍用仓库根目录。用户配置在 ~/.mewcode/config.yaml，后端自己会读。
+ */
 async function resolveProjectDir(): Promise<string> {
-  const fallback = app.isPackaged ? app.getPath('home') : join(app.getAppPath(), '..');
-  if (!app.isPackaged) return fallback;
-  // 环境变量覆盖：自动化冒烟/企业部署时免去交互选目录。
+  const home = app.getPath('home');
   const override = process.env.MEWCODE_PROJECT;
   if (override && hasProjectConfig(override)) {
     saveConfig({ ...config, lastProject: override });
     return override;
   }
-  const candidates = [config.lastProject, fallback].filter((d): d is string => Boolean(d));
-  for (const dir of candidates) if (hasProjectConfig(dir)) return dir;
-
-  for (;;) {
-    const r = await dialog.showOpenDialog({
-      title: '选择项目文件夹（需包含 .mewcode/config.yaml）',
-      properties: ['openDirectory'],
-    });
-    const picked = r.filePaths[0];
-    if (r.canceled || !picked) throw new Error('未选择项目文件夹：后端需要项目里的 .mewcode/config.yaml');
-    if (hasProjectConfig(picked)) {
-      saveConfig({ ...config, lastProject: picked });
-      return picked;
-    }
-    await dialog.showMessageBox({
-      type: 'warning',
-      title: '缺少配置文件',
-      message: '这个目录里没有 .mewcode/config.yaml',
-      detail: picked,
-    });
+  if (!app.isPackaged) {
+    const repo = join(app.getAppPath(), '..');
+    if (hasProjectConfig(repo)) return repo;
   }
+  // 配置在用户目录，cwd 用独立工作区；上次项目是真实项目时沿用，避免把文件写进主目录。
+  const last = config.lastProject;
+  const ws = last && last !== home ? last : defaultWorkspace(home);
+  mkdirSync(ws, { recursive: true });
+  return ws;
 }
 
 async function startBackend(): Promise<void> {
@@ -244,9 +280,9 @@ async function startBackend(): Promise<void> {
     });
 
     await waitHealthy(backend.url, {
-      // 冷启动要加载配置和 MCP 服务器：MCP 冷启动会等到 60s 超时才放行，
-      // 之后 jar 才 bind 端口（实测 ~85s）。旧实例占着会话库时还会更慢，所以留 150s。
-      timeoutMs: 150_000,
+      // 后端已把 MCP 连接放到后台线程，端口约 1.5s 绑定；这里留 45s 兜底
+      // （首次运行、杀软扫描、会话库迁移都可能额外耗时）。
+      timeoutMs: 45_000,
       isAlive: () => child.exitCode === null && !spawnError,
     });
 
@@ -355,6 +391,15 @@ app.whenReady().then(async () => {
   });
 
   MenuSet();
+  // 首启（开发态仓库里有配置，不会触发）：先让用户填 Key，再起后端。
+  if (!hasAnyProviderConfig()) {
+    const ok = await runSetup();
+    if (!ok) {
+      quitting = true;
+      app.quit();
+      return;
+    }
+  }
   await startBackend();
 
   tray = createTray({
@@ -376,6 +421,11 @@ function MenuSet(): void {
         properties: ['openDirectory'],
       });
       if (!r.canceled && r.filePaths[0]) await switchProject(r.filePaths[0]);
+    },
+    onSetupApiKey: () => {
+      void runSetup().then((ok) => {
+        if (ok) void restartBackend();
+      });
     },
     onRestartBackend: () => void restartBackend(),
     onOpenLogs: () => void shell.openPath(userData('logs')),

@@ -19,16 +19,18 @@
 
 ## 当前阶段
 
-阶段 2（Electron 壳）**执行中，Task 1–16 代码已落地并提交**（2026-12-10）：
-- Task 7–12 主进程：窗口/外链、单实例、菜单/托盘、项目选择 IPC、preload 安全面、崩溃弹窗+后端重启；`desktop` 17 tests 绿、`tsc --noEmit` 0 错。
+阶段 2（Electron 壳）**代码全部落地，Task 1–16 + 验收反馈两项已实现**（2026-12-10）：
+- Task 7–12 主进程：窗口/外链、单实例、菜单/托盘、项目选择 IPC、preload 安全面、崩溃弹窗+后端重启；`desktop` 24 tests 绿、`tsc --noEmit` 0 错。
 - **打包链路已打通并在本会话实测到页面加载**（`release3\win-unpacked`，带 `--no-sandbox` + `MEWCODE_PROJECT`）：
   - `main.log`：`ready` → `window created` → `page loaded`（启动到窗口约 70s，因 MCP 冷启动 60s 超时；已把等待上限调到 150s）。
   - 产物 `release3\`：`mewcode-0.1.0-setup.exe`（213.7 MB 向导包，快捷方式已带 `--no-sandbox`）+ `win-unpacked\`（绿色版）。
-- **首次运行**：无 `lastProject` 时弹目录选择框，选含 `.mewcode/config.yaml` 的项目（例如 `D:\develop\mewcode-java`）；也可用 `MEWCODE_PROJECT` 环境变量。
-- 打包必须带的环境（否则失败）：`TEMP/TMP` 指到存在的目录；`ELECTRON_MIRROR`/`ELECTRON_BUILDER_BINARIES_MIRROR` 指 npmmirror；`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE` 指 `desktop\.cache\`；`win.signAndEditExecutable: false`（跳过无签名 rcedit）。
-- **手工待验**（本会话 shell 起不了交互式 GUI、安装向导不能静默装）：Task 8/9/11/12 的窗口行为、Task 14 安装/卸载向导、Task 16 AC-E1–E10。自动已验：Task 13（`7za l` 安装包含 java.exe/jar/asar）、Task 15（Origin 403/放行）、窗口加载。
+- **冷启动已修**：`RemoteServer.run()` 把 `initMcpServers()` 放到虚拟线程（端口先绑）；JDK 21 实测 jar `--remote=:18999` 从启动到 `/healthz` 200 = **1374ms**，窗口目标 ≤5s 达标。`waitHealthy` 上限 45s。
+- **首启向导**：没有任何 provider 配置时弹独立设置窗（API Key / Base URL / 模型 / 协议 / 工作区），保存到 `~/.mewcode/config.yaml` 后直接起后端；工作区默认 `%USERPROFILE%\mewcode-workspace`，不再要求项目目录自带 config.yaml。菜单「文件 → 设置 API Key…」可重开。实现：`desktop/src/setup.ts`、`setupWindow.ts`、`setup-preload.ts`，`setup.test.ts` 7 条。
+- 产物在 `desktop\release2\`：`mewcode-0.1.0-setup.exe`（213.7 MB 向导包）+ `mewcode-0.1.0-portable.zip`（264.7 MB，解压双击 `启动-mewcode.cmd`）。打包版带 `MEWCODE_PROJECT` 冒烟 15s 存活、无配置错误。
+- 打包必须带的环境（否则失败）：`TEMP/TMP` 指到存在的目录；`ELECTRON_MIRROR` 指 npmmirror；`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE` 指 `desktop\.cache\`（默认 `%LOCALAPPDATA%\electron-builder` 在本机 ACL 拒绝）；`win.signAndEditExecutable: false`（跳过无签名 rcedit）。
+- **手工待验**（本会话 shell 起不了交互式 GUI、安装向导不能静默装）：Task 8/9/11/12 的窗口行为、Task 14 安装/卸载向导、Task 16 AC-E1–E11（E11=首启填 Key）。自动已验：Task 13（`7za l` 安装包含 java.exe/jar/asar）、Task 15（Origin 403/放行）、窗口加载、jar 1.4s 绑定。
 - 安装包在本机会报 `NSIS Error: Error writing temporary file`：NSIS 先把自己解压到 `%TEMP%`，而本机 `%TEMP%` 不可写。绕法：双击 `desktop\release3\安装-双击这个.cmd`（把 `TEMP/TMP` 指到 `release3\.nsis-tmp` 再启动 setup），已实测能看到安装向导。
-- 免安装兜底：`desktop\release3\mewcode-0.1.0-portable.zip`（解压后双击 `启动-mewcode.cmd`，自动带 `--no-sandbox`，首启弹目录选择）。
+- 免安装兜底：`desktop\release2\mewcode-0.1.0-portable.zip`（解压后双击 `启动-mewcode.cmd`，自动带 `--no-sandbox`，首启弹填 Key 向导）。
 - 安装路径不要选不存在的自定义目录（实测 `D:\mewcode测试安装地址` 报 `不能打开要写入的文件: ...Uninstall mewcode.exe`）；用默认 `%LOCALAPPDATA%\Programs\mewcode` 最稳。
 - 下一步：用户装好/解压便携版后按 `checklist-m2.md` 走 AC-E1–E10；哪条挂按编号修。
 

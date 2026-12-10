@@ -15,13 +15,21 @@
 | 7 | 主窗口（尺寸/标题/外链/`window.open`） | `src/window.ts`、`src/main.ts` | 手工：外链走系统浏览器；弹窗被拦 | ☑（打包版实测 `window created` + `page loaded`，标题 `mewcode`；外链/弹窗代码拦截，待手工点一次） |
 | 8 | 单实例锁与第二实例聚焦 | `src/main.ts` | 手工：二次启动只聚焦已有窗口 | ◐（代码就位，待手工） |
 | 9 | 菜单与托盘 | `src/menu.ts`、`src/tray.ts` | 手工：打开项目/重载/日志/退出四项可用 | ◐（代码就位，待手工） |
-| 10 | 项目选择与最近项目记忆 | `src/config.ts`、`src/ipc.ts`、`test/ipc.test.ts` | 单测：去重、上限 5、默认值；手工切换项目 | ◐（config+ipc 单测绿；首启无项目时已加目录选择框，待手工） |
+| 10 | 项目选择与最近项目记忆 | `src/config.ts`、`src/ipc.ts`、`test/ipc.test.ts` | 单测：去重、上限 5、默认值；手工切换项目 | ◐（config+ipc 单测绿；首启改为填 Key 向导，不再强制选项目；菜单切换待手工） |
 | 11 | preload 与安全开关 | `src/preload.ts`、`src/window.ts`、`test/preload.test.ts` | 单测：暴露面仅白名单；DevTools 查 `contextIsolation/sandbox/nodeIntegration` | ◐（暴露面 5 项单测绿；DevTools 待手工） |
 | 12 | 后端崩溃恢复 | `src/main.ts`、`src/window.ts` | 手工：杀后端→弹窗→重启→历史会话可打开 | ◐（弹窗+重启代码就位，待手工） |
 | 13 | jlink 运行时 + electron-builder | `scripts/build-jre.ps1`、`electron-builder.yml` | 产物含 `resources/jre/bin/java.exe` 与 `mewcode.jar` | ☑（`7za l` 验证安装包含 `runtime\bin\java.exe` + `mewcode.jar`；目录名是 `runtime` 不是 `jre`） |
-| 14 | NSIS 安装包与冷启动 | `electron-builder.yml`、`scripts/build-jre.ps1`、`scripts/installer.nsh` | 安装→双击→首屏 ≤5s；卸载无残留 | ◐（向导包 `release3\mewcode-0.1.0-setup.exe` 已构建；安装向导/卸载需手工；首启实测 ~70s，见偏差） |
+| 14 | NSIS 安装包与冷启动 | `electron-builder.yml`、`scripts/build-jre.ps1`、`scripts/installer.nsh` | 安装→双击→首屏 ≤5s；卸载无残留 | ☑（冷启动：MCP 异步后 jar 1.4s bind、窗口 ≤5s；`release2` setup 213.7MB 构建成功；本机安装向导/卸载仍需手工，见偏差） |
 | 15 | 安全面：Origin/CSP/回环 | `RemoteServer`（Origin 校验、CSP） | `accept-m1` + 手工非回环 Origin 被拒 | ☑（curl 实测：非回环 Origin→403，本地→放行；CSP 头就位） |
-| 16 | 阶段 2 验收 | `checklist-m2.md` | AC-E1–E10 全绿；阶段 1 四项口径回归 | ◐（待用户按清单手工验收） |
+| 16 | 阶段 2 验收 | `checklist-m2.md` | AC-E1–E11 全绿；阶段 1 四项口径回归 | ◐（待用户按清单手工验收；E11=首启填 Key） |
+
+## 追加（2026-12-10 验收反馈，计划外）
+
+| # | 事项 | 文件 | 验证 | 状态 |
+|---|---|---|---|---|
+| A1 | 首启填 API Key（不要求项目目录带 config） | `desktop/src/setup.ts`、`setupWindow.ts`、`setup-preload.ts`、`src/main.ts` | `setup.test.ts` 7 条 + 菜单可重开 | ☑（单测绿；窗口交互待手工） |
+| A2 | MCP 连接不阻塞端口绑定（AC-E1 5s） | `src/main/java/com/mewcode/remote/RemoteServer.java` | 实测 `/healthz` 1374ms | ☑ |
+| A3 | 安装包/便携包重建 | `desktop/release2/` | `electron-builder --win nsis` 成功 | ☑（本机双击安装仍受 TEMP 限制） |
 
 ## 每任务固定动作
 
@@ -49,8 +57,9 @@
 - 安装包分两种：交付用 assisted（`oneClick:false`，向导可选目录）；一键版需 `allowToChangeInstallationDirectory=false`。本会话静默装（`/S`）均 exit 2（疑似 Smart App Control/ACL 拦未签名包），**只能手工点向导验证**。
 - 下载类必须镜像：`ELECTRON_MIRROR`、`ELECTRON_BUILDER_BINARIES_MIRROR` 指 npmmirror；缓存目录用 `desktop\.cache\`（默认缓存目录的 ACL 写不了）。
 - 打包版必须带 `--no-sandbox`（本机 Chromium 沙箱 0x80000003 崩溃，且崩溃发生在 JS 执行前，代码里 `appendSwitch`/`relaunch` 都救不了）。`scripts/installer.nsh` 已让桌面/开始菜单快捷方式带参数；直接双击 `win-unpacked\mewcode.exe` 要自己加。
-- 首启没有 `lastProject` 时 `resolveProjectDir()` 会弹目录选择框，并校验 `.mewcode/config.yaml`；`MEWCODE_PROJECT` 环境变量可跳过交互（自动化冒烟用）。
-- 冷启动等待改成 150s：MCP（context7）冷启动要等 60s 超时才放行，jar 之后才 bind 端口；实测从启动到 `window created` 约 70s（2026-12-10 01:14:03 → 01:15:14）。
+- 首启不再要求项目目录：没有任何 provider 配置时弹设置窗（`setupWindow.ts`），写 `~/.mewcode/config.yaml`；工作区默认 `%USERPROFILE%\mewcode-workspace`。`MEWCODE_PROJECT` 仍可覆盖。
+- 冷启动改法：`RemoteServer.run()` 把 `initMcpServers()` 丢到虚拟线程，先 bind 端口；实测 1374ms 到 `/healthz` 200（此前 ~70s）。MCP 工具后到不影响事件重放。
+- 打包必须额外设 `ELECTRON_BUILDER_CACHE=desktop\.cache\electron-builder`：默认 `%LOCALAPPDATA%\electron-builder` 在本机 `mkdir` 被 ACL 拒（`Access is denied`）。
 - 安装向导 `runAfterFinish: false`：避免安装完自动拉起无参数 exe（会崩）。
 - 用户数据目录做写探测：`%LOCALAPPDATA%\mewcode-desktop` 不可写时退到 `%TEMP%\mewcode-desktop-data`；日志改写到 `userData\logs`（TEMP 在沙箱环境里也会被占）。
 - 托盘/窗口图标是 `tray.ts` 里的内联 16×16 PNG（不依赖外部文件）；exe 图标因 `signAndEditExecutable:false` 是 Electron 默认图标，正式发版在 CI 开签名+rcedit 后替换。

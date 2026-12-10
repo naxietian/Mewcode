@@ -149,8 +149,15 @@ public class RemoteServer {
     public void run() throws Exception {
         // 初始化 Agent（复刻 TUI 的 initializeProvider 流程）
         initAgent();
-        // 连接 MCP 服务器
-        initMcpServers();
+        // MCP 服务器后台连接：npx 冷启动常要几十秒，不能挡住端口绑定（桌面端要求 5 秒内出窗口）。
+        // 连上后工具增量注册，事件走 SSE 缓冲区重放，不丢。
+        Thread.startVirtualThread(() -> {
+            try {
+                initMcpServers();
+            } catch (Throwable e) {
+                System.err.println("MCP init failed: " + e);
+            }
+        });
 
         // 解析监听地址（格式 ":18888" 或 "0.0.0.0:18888"）
         int port = parsePort(addr);

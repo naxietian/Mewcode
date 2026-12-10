@@ -2,6 +2,7 @@ import { Menu, type MenuItemConstructorOptions } from 'electron';
 
 export interface MenuDeps {
   onSelectProject: () => void;
+  onSetupApiKey: () => void;
   onRestartBackend: () => void;
   onOpenLogs: () => void;
   onQuit: () => void;
@@ -23,6 +24,7 @@ export function buildMenu(deps: MenuDeps): Menu {
     label: '文件',
     submenu: [
       { label: '选择项目目录…', accelerator: 'CmdOrCtrl+O', click: deps.onSelectProject },
+      { label: '设置 API Key…', click: deps.onSetupApiKey },
       { type: 'separator' },
       ...(isMac ? [] : [{ label: '退出', accelerator: 'Alt+F4', click: deps.onQuit } as MenuItemConstructorOptions]),
     ],

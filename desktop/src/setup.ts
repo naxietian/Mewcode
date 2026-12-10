@@ -1,0 +1,78 @@
+/**
+ * 首次启动设置：把用户填的 API Key 写成 ~/.mewcode/config.yaml。
+ * 纯逻辑放这里（可单测），窗口与写盘由 setupWindow / main 调。
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export interface SetupValues {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  /** openai | openai-compat | anthropic */
+  protocol: 'openai' | 'openai-compat' | 'anthropic';
+  /** 默认工作区目录；后端以它为 cwd（会话、文件历史都落在这里） */
+  workspace: string;
+}
+
+export const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1';
+export const DEFAULT_MODEL = 'deepseek-v4.1-flash-1017';
+export const DEFAULT_PROTOCOL: SetupValues['protocol'] = 'openai-compat';
+
+/** YAML 单引号标量：内部单引号写成两个，其余字符原样。 */
+export function yamlString(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+export function buildConfigYaml(values: SetupValues): string {
+  return [
+    '# 由 mewcode 桌面端首次启动向导生成；改完重启应用生效。',
+    'providers:',
+    '  - name: default',
+    `    protocol: ${values.protocol}`,
+    `    base_url: ${yamlString(values.baseUrl.trim())}`,
+    `    api_key: ${yamlString(values.apiKey.trim())}`,
+    `    model: ${yamlString(values.model.trim())}`,
+    'permission_mode: default',
+    '',
+  ].join('\n');
+}
+
+/** 用户级配置路径；后端 ConfigLoader 会读 ~/.mewcode/config.yaml。 */
+export function userConfigPath(home: string): string {
+  return join(home, '.mewcode', 'config.yaml');
+}
+
+export function defaultWorkspace(home: string): string {
+  return join(home, 'mewcode-workspace');
+}
+
+/** 目录里有没有可用的 provider 配置（只看 api_key 是否被填过）。 */
+export function hasProviderConfig(dir: string): boolean {
+  const file = join(dir, '.mewcode', 'config.yaml');
+  const alt = join(dir, '.mewcode', 'config.yml');
+  const path = existsSync(file) ? file : existsSync(alt) ? alt : null;
+  if (!path) return false;
+  try {
+    return /^[\s-]*api_key:\s*['"]?[^'"\s#]/m.test(readFileSync(path, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+export function validateSetup(values: SetupValues): string | null {
+  if (!values.apiKey.trim()) return 'API Key 不能为空';
+  if (/^(sk-)?x{3,}|your[-_ ]?api[-_ ]?key/i.test(values.apiKey.trim())) return '请填写真实的 API Key';
+  if (!/^https?:\/\//i.test(values.baseUrl.trim())) return 'Base URL 必须是 http(s) 地址';
+  if (!values.model.trim()) return '模型名不能为空';
+  if (!values.workspace.trim()) return '工作目录不能为空';
+  return null;
+}
+
+/** 写用户级配置；返回写入的路径。 */
+export function writeUserConfig(home: string, values: SetupValues): string {
+  const path = userConfigPath(home);
+  mkdirSync(join(home, '.mewcode'), { recursive: true });
+  writeFileSync(path, buildConfigYaml(values), 'utf8');
+  return path;
+}
