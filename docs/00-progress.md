@@ -214,3 +214,9 @@
 - 主题：`desktop/src/config.ts` 增 `themeSource`（system/light/dark，默认 system）；`main.ts` 启动时 `nativeTheme.themeSource = config.themeSource`，视图 → 外观 → 跟随系统/浅色/深色 三选一，切换即写配置并重建菜单；前端 `App.tsx` 改为 Mantine `defaultColorScheme="auto"`（`?theme=light|dark` 可强制），由 `prefers-color-scheme` 驱动，浏览器模式同样生效。前端 34 项、桌面 34 项测试绿。
 - 自绘目录页：electron-builder 的 `customPageAfterChangeDir` 钩子在本版本**不可用**——生成的脚本里 `!include installer.nsh` 排在 `assistedInstaller.nsh` 之后，钩子做 `!ifmacrodef` 时宏还没定义（加 `!warning` 探针确认从未展开），且宏在 `customHeader` 里展开只能插到 finish 页之后。结论：要么改 `node_modules` 模板（打包脚本打补丁，脆弱），要么保持现状。**现状**：目录页仍显示用户选的父目录，实际安装目录 = 父目录\mewcode，安装明细页会打印 `安装目录: …`。
 - `release17` 产物：`mewcode-0.1.0-setup.exe` 213,694,022B（带主题切换 + 新图标）。
+
+### 2026-12-10 他机安装：首次点下一步未响应，重试正常；明细仍为空
+
+- 现象：另一台电脑装 `release17`，第一次在「安装选项」页点下一步后窗口 "(未响应)"，强杀后重试一次正常完成。判定为**未签名 213MB 安装包首次运行时被杀软/Defender 全量扫描**造成的阻塞，不是脚本死锁（脚本里没有会阻塞的网络/驱动扫描逻辑，且重试即好）。
+- 安装明细：electron-builder 的 `installSection.nsh:6` 在非静默安装里强制 `SetDetailsPrint none`，解压阶段（`installApplicationFiles`）不输出任何行；`customInstall` 在解压之后才执行，所以明细区在进度条走完前是空的，完成后才打印「安装目录/快捷方式/完成」。要解压过程中逐文件滚动，只能改 `node_modules` 模板（NsisTarget 注入点），不值得。
+- 结论：改为在完成页显示信息（现状），不再追解压过程明细。
