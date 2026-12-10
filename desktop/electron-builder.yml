@@ -24,6 +24,12 @@ extraResources:
   - from: build/icon.png
     to: icon.png
 
+# win-unpacked 根目录的启动脚本：直接双击 mewcode.exe 在本机会因 Chromium 沙箱
+# 0x80000003 闪退（崩溃早于 JS，代码里补参数来不及）；安装包的快捷方式已带参数。
+extraFiles:
+  - from: scripts/launch-unpacked.cmd
+    to: 启动-mewcode.cmd
+
 asar: true
 
 win:

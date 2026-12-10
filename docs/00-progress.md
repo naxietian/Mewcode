@@ -174,3 +174,10 @@
 - 产物：`desktop/release13/`（setup 213,680,483B、win-unpacked、`resources/icon.png`），`accept-m2 -Release release13` 6/6 PASS。
 - 待用户复验（唯一）：用 release13 看托盘图标/菜单是否显示（若仍不显示，按环境限制记）。
 - 下一步：阶段 3（差异化功能）或先处理阶段 3 规划。
+
+### 2026-12-10 直接双击 exe 闪退（用户反馈）
+
+- 现象：`release13\win-unpacked\mewcode.exe` 双击无反应。实测 exit code `0x80000003`（Chromium 沙箱崩溃，扫描/虚拟化环境常见），带 `--no-sandbox` 则正常。
+- 根因：崩溃发生在 JS 执行前，`main.ts` 的 relaunch 兜底救不了；`win-unpacked` 目录里没有快捷方式，双击就是裸 exe。
+- 修复：`electron-builder.yml` 增加 `extraFiles: scripts/launch-unpacked.cmd → 启动-mewcode.cmd`，`release14` 的 `win-unpacked` 根目录已有该脚本；安装包快捷方式本来就带 `--no-sandbox`。
+- 结论：解包目录请用 `启动-mewcode.cmd`（或命令行 `mewcode.exe --no-sandbox`）；安装版用桌面/开始菜单快捷方式。
