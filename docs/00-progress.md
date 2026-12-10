@@ -188,3 +188,8 @@
 - 根因：`showSetupWindow` 在 `win.close()` 之前就 `resolve`，主流程随即 `liveWindow()` 拿到正在关闭的设置窗并 `loadURL` 进它；设置窗关闭触发 `window-all-closed` → `shutdown()`（此时主窗口尚未创建），应用被退掉。
 - 修复：`setupWindow.ts` 改为监听 `closed` 事件后再 resolve（保证返回时设置窗已销毁）；`main.ts` 增加 `mainWindowReady`，`window-all-closed` 只在主窗口建好后退出；首启流程补 `setup required / setup result / starting backend` 日志。
 - 产物：`desktop/release15/`（desktop 34 单测 + tsc 绿，setup 213,681,014B）。
+
+### 2026-12-10 首启填 Key 后无窗口（已确认修复）
+
+- 用户填完 Key 后实际已成功：日志 `setup required` → `setup result=saved` → `starting backend` → `page loaded`，`data\.mewcode\config.yaml` 已写，SSE 已连上。此前"没反应"的那次是双击了 `mewcode.exe`（沙箱崩溃且日志还没写，所以无痕迹）。
+- 防呆：`win-unpacked` 里加了 `双击这里启动-mewcode.cmd` 和 `mewcode.lnk`（带 `--no-sandbox`）；electron-builder 的 `extraFiles` 同步改名。
