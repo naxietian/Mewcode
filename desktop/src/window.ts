@@ -1,5 +1,6 @@
 import { BrowserWindow, screen, shell } from 'electron';
 import { join } from 'node:path';
+import { appIconPath } from './assets';
 import type { WindowState } from './config';
 
 export interface WindowDeps {
@@ -12,8 +13,10 @@ export interface WindowDeps {
 /** 按持久化几何建窗；坐标落在屏幕外（换显示器后）就回退居中。 */
 export function createWindow(url: string, state: WindowState, deps: WindowDeps): BrowserWindow {
   const bounds = restoreBounds(state);
+  const icon = appIconPath();
   const win = new BrowserWindow({
     ...bounds,
+    ...(icon ? { icon } : {}),
     minWidth: 960,
     minHeight: 600,
     // 先显示窗口再等页面：禁用 GPU 的环境里 ready-to-show 偶尔不触发，不能拿它当显示条件。

@@ -46,15 +46,16 @@ export function buildMenu(deps: MenuDeps): Menu {
 
   template.push({
     label: '后端',
-    submenu: [
-      { label: '重启后端', click: deps.onRestartBackend },
-      { label: '打开日志目录', click: deps.onOpenLogs },
-    ],
+    submenu: [{ label: '重启后端', click: deps.onRestartBackend }],
   });
 
   template.push({
     label: '帮助',
-    submenu: [{ label: '关于 mewcode', click: () => void import('electron').then(({ dialog }) => dialog.showMessageBox({ title: 'mewcode', message: 'mewcode 桌面壳 0.1.0', detail: '数据面与浏览器版完全一致：本机 HTTP + SSE。' })) }],
+    submenu: [
+      { label: '打开日志目录', click: deps.onOpenLogs },
+      { type: 'separator' },
+      { label: '关于 mewcode', click: () => void import('electron').then(({ dialog }) => dialog.showMessageBox({ title: 'mewcode', message: 'mewcode 桌面壳 0.1.0', detail: '数据面与浏览器版完全一致：本机 HTTP + SSE。' })) },
+    ],
   });
 
   return Menu.buildFromTemplate(template);

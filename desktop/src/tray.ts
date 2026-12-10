@@ -1,18 +1,18 @@
 import { Menu, Tray, nativeImage } from 'electron';
+import { appIconPath } from './assets';
 
 export interface TrayDeps {
   show: () => void;
   quit: () => void;
 }
 
-// 16x16 的绿色圆角方块，避免依赖外部图标文件；打包时再换正式图标。
-const ICON_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWklEQVR42u3NMQEAAAgDoJnc6BpjDyQgd2Xm' +
-  'fwYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB4A2JfAAHkV0GvAAAAAElFTkSuQmCC';
-
 export function createTray(deps: TrayDeps): Tray {
-  const tray = new Tray(nativeImage.createFromDataURL(ICON_DATA_URL));
-  tray.setToolTip('mewcode');
+  const icon = appIconPath();
+  const image = icon
+    ? nativeImage.createFromPath(icon).resize({ width: 16, height: 16 })
+    : nativeImage.createFromPath(process.execPath);
+  const tray = new Tray(image);
+  tray.setToolTip('mewcode — 点击显示窗口');
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '显示主窗口', click: deps.show },

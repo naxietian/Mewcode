@@ -2,7 +2,7 @@
  * 首次启动 / 设置 API Key 的独立窗口。
  * 页面是内联 HTML（data: URL），只通过 preload 暴露的 mewcodeSetup 回传，不碰后端。
  */
-import { BrowserWindow, ipcMain, screen } from 'electron';
+import { BrowserWindow, dialog, ipcMain, screen } from 'electron';
 import type { SetupValues } from './setup';
 
 function html(defaults: Partial<SetupValues>): string {
@@ -49,8 +49,8 @@ function html(defaults: Partial<SetupValues>): string {
     </select></div>
 </div>
 <label>工作目录</label>
-<input id="workspace">
-<div class="hint">后端以这个目录为工作区；文件和会话都记在这里。</div>
+<div class="row"><input id="workspace" style="flex:1 1 auto"><button id="pick" style="flex:0 0 auto">浏览…</button></div>
+<div class="hint">后端以这个目录为工作区；文件和会话都记在这里。可以输入任意路径，也可以点「浏览…」选。</div>
 <div class="err" id="err"></div>
 <div class="actions">
   <button id="cancel">退出</button>
@@ -65,6 +65,10 @@ function html(defaults: Partial<SetupValues>): string {
   $('protocol').value = d.protocol || 'openai-compat';
   $('workspace').value = d.workspace || '';
   $('cancel').onclick = () => window.mewcodeSetup.cancel();
+  $('pick').onclick = async () => {
+    const picked = await window.mewcodeSetup.pickDir($('workspace').value);
+    if (picked) $('workspace').value = picked;
+  };
   $('save').onclick = async () => {
     const err = $('err');
     const v = {
@@ -120,6 +124,7 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
       if (settled) return;
       settled = true;
       ipcMain.removeHandler('setup:save');
+      ipcMain.removeHandler('setup:pick-dir');
       ipcMain.removeListener('setup:cancel', onCancel);
       if (!win.isDestroyed()) win.close();
       resolve(value);
@@ -136,6 +141,14 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
       return { ok: true };
     });
     ipcMain.on('setup:cancel', onCancel);
+    ipcMain.handle('setup:pick-dir', async (_e, current: string) => {
+      const r = await dialog.showOpenDialog(win, {
+        title: '选择工作目录',
+        properties: ['openDirectory', 'createDirectory'],
+        defaultPath: current || undefined,
+      });
+      return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+    });
     win.on('closed', () => done(null));
     win.once('ready-to-show', () => win.show());
     void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html(opts.defaults)));
