@@ -4,7 +4,7 @@
  */
 import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { backendUrl, buildSpawnPlan, newToken, pickPort, stopBackend, waitHealthy } from './backend';
 import { DEFAULT_CONFIG, type DesktopConfig, mergeConfig, normalizeRecent } from './config';
@@ -45,6 +45,33 @@ let config: DesktopConfig = { ...DEFAULT_CONFIG };
 let mainWindow: BrowserWindow | null = null;
 let tray: Electron.Tray | null = null;
 let quitting = false;
+let runtimeHome: RuntimeHome = { dir: '', redirected: false };
+
+interface RuntimeHome {
+  dir: string;
+  redirected: boolean;
+}
+
+/**
+ * 配置/会话的 home 目录。少数机器上第三方安全软件或 ACL 会拒绝对 `C:\Users\<name>\.mewcode`
+ * 写文件（Electron 里表现为 EPERM），这时把后端 user.home 重定向到 LOCALAPPDATA 下，
+ * 用 `-Duser.home` 让 jar 自己把配置/记忆/会话都放过去。
+ */
+function resolveRuntimeHome(): RuntimeHome {
+  const real = app.getPath('home');
+  try {
+    const dir = join(real, '.mewcode');
+    mkdirSync(dir, { recursive: true });
+    const probe = join(dir, `.write-probe-${process.pid}`);
+    writeFileSync(probe, 'ok');
+    unlinkSync(probe);
+    return { dir: real, redirected: false };
+  } catch {
+    const alt = join(process.env.LOCALAPPDATA ?? app.getPath('temp'), 'mewcode-home');
+    mkdirSync(alt, { recursive: true });
+    return { dir: alt, redirected: true };
+  }
+}
 
 // 用户目录用 LOCALAPPDATA：现场的 %APPDATA%\mewcode-desktop 上出现过
 // "Lock file can not be created! Error code: 5"（Roaming 被 Defender/同步工具锁住时常见），
@@ -194,12 +221,13 @@ function hasProjectConfig(dir: string): boolean {
  * 保存后写用户级配置，工作目录独立于程序安装目录，升级/卸载不丢。
  */
 async function runSetup(): Promise<boolean> {
-  const home = app.getPath('home');
+  const home = runtimeHome.dir;
+  const fallbackWs = runtimeHome.redirected ? join(home, 'workspace') : defaultWorkspace(home);
   const defaults: Partial<SetupValues> = {
     protocol: DEFAULT_PROTOCOL,
     baseUrl: DEFAULT_BASE_URL,
     model: DEFAULT_MODEL,
-    workspace: config.lastProject ?? defaultWorkspace(home),
+    workspace: config.lastProject ?? fallbackWs,
   };
   const saved = await showSetupWindow({
     preloadPath: join(__dirname, 'setup-preload.js'),
@@ -224,7 +252,7 @@ async function runSetup(): Promise<boolean> {
 }
 
 function hasAnyProviderConfig(): boolean {
-  const home = app.getPath('home');
+  const home = runtimeHome.dir;
   const dirs = [process.env.MEWCODE_PROJECT, config.lastProject, home, join(app.getAppPath(), '..')].filter(
     (d): d is string => Boolean(d),
   );
@@ -236,7 +264,7 @@ function hasAnyProviderConfig(): boolean {
  * 开发态仍用仓库根目录。用户配置在 ~/.mewcode/config.yaml，后端自己会读。
  */
 async function resolveProjectDir(): Promise<string> {
-  const home = app.getPath('home');
+  const home = runtimeHome.dir;
   const override = process.env.MEWCODE_PROJECT;
   if (override && hasProjectConfig(override)) {
     saveConfig({ ...config, lastProject: override });
@@ -248,7 +276,7 @@ async function resolveProjectDir(): Promise<string> {
   }
   // 配置在用户目录，cwd 用独立工作区；上次项目是真实项目时沿用，避免把文件写进主目录。
   const last = config.lastProject;
-  const ws = last && last !== home ? last : defaultWorkspace(home);
+  const ws = last && last !== home ? last : (runtimeHome.redirected ? join(home, 'workspace') : defaultWorkspace(home));
   mkdirSync(ws, { recursive: true });
   return ws;
 }
@@ -260,7 +288,7 @@ async function startBackend(): Promise<void> {
   try {
     const port = await pickPort();
     const token = newToken();
-    const plan = buildSpawnPlan({ jarPath: jarPath(), port, token });
+    const plan = buildSpawnPlan({ jarPath: jarPath(), port, token, userHome: runtimeHome.dir });
     // 开发态默认用仓库根目录（里面有 .mewcode/config.yaml）；打包后优先上次项目，其次用户主目录。
     // 打包后主目录通常没有 .mewcode/config.yaml，后端会直接拒绝启动（Configuration error），
     // 所以这里做一次"有没有配置"的判定，没有就弹目录选择框（只在校验通过后记住）。
@@ -387,6 +415,8 @@ app.whenReady().then(async () => {
   logLine('main', 'ready');
   try {
     config = loadConfig();
+    runtimeHome = resolveRuntimeHome();
+    logLine('main', `home dir=${runtimeHome.dir} redirected=${runtimeHome.redirected}`);
     registerIpc({
       selectProject: async () => {
         const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
@@ -460,3 +490,4 @@ app.on('before-quit', (event) => {
 app.on('window-all-closed', () => {
   // 留在托盘，不退出；只有菜单/托盘"退出"才真正结束（AC-E7）
 });
+

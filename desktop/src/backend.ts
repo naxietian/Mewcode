@@ -66,12 +66,18 @@ export function pickPort(host = '127.0.0.1'): Promise<number> {
   });
 }
 
-export function buildSpawnPlan(opts: { jarPath: string; port: number; token: string; baseEnv?: NodeJS.ProcessEnv }): SpawnPlan {
+export function buildSpawnPlan(opts: {
+  jarPath: string;
+  port: number;
+  token: string;
+  baseEnv?: NodeJS.ProcessEnv;
+  /** 后端 user.home：配置/会话/记忆都落在这个目录下，用来绕开被锁的用户目录。 */
+  userHome?: string;
+}): SpawnPlan {
   const env: NodeJS.ProcessEnv = { ...(opts.baseEnv ?? process.env), MEWCODE_REMOTE_TOKEN: opts.token };
-  return {
-    args: ['-jar', opts.jarPath, `--remote=:${opts.port}`],
-    env,
-  };
+  const args = ['-jar', opts.jarPath, `--remote=:${opts.port}`];
+  if (opts.userHome) args.unshift(`-Duser.home=${opts.userHome}`);
+  return { args, env };
 }
 
 export function backendUrl(port: number): string {
