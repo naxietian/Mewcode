@@ -23,6 +23,9 @@ extraResources:
   # 托盘/窗口图标：assets.ts 按 resources/icon.png 找（不打 rcedit 时 exe 里没有图标）
   - from: build/icon.png
     to: icon.png
+  # 快捷方式图标：安装脚本用 IconFile 指向它，避免落到 Electron 默认图标
+  - from: build/icon.ico
+    to: icon.ico
 
 # win-unpacked 根目录的启动脚本：直接双击 mewcode.exe 在本机会因 Chromium 沙箱
 # 0x80000003 闪退（崩溃早于 JS，代码里补参数来不及）；安装包的快捷方式已带参数。
@@ -33,6 +36,7 @@ extraFiles:
 asar: true
 
 win:
+  icon: build/icon.ico
   # 不签名、不改 exe 资源：这台机器上 winCodeSign 的 7z 解压（含符号链接）失败，
   # 关掉后跳过 rcedit/signtool，exe 用 Electron 默认图标；正式发版再在 CI 上开启。
   signAndEditExecutable: false

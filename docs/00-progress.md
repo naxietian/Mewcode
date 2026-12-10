@@ -198,3 +198,13 @@
 
 - **`--no-sandbox` 自动降级启动器**：目前安装包快捷方式恒带 `--no-sandbox`（兼容"Chromium 沙箱起不来"的机器，如本机 `0x80000003`）。代价是所有机器都关沙箱。阶段 3 可改为：快捷方式正常启动，外层启动器检测退出码 `0x80000003` 后用带参方式重启，正常机器保持沙箱开启。用户 2026-12-10 决定：先按现状（方案 1）走，此项留到阶段 3。
 - 卸载器由 electron-builder 生成：安装目录下 `Uninstall mewcode.exe`，并出现在「设置 → 应用」里；`deleteAppDataOnUninstall` 未开，用户目录 `~/.mewcode`（会话/配置）卸载后保留，需要彻底清理就手删。
+
+### 2026-12-10 安装包观感问题（用户反馈，release15 安装）
+
+1. 目录页默认 `D:\`：electron-builder 的 `instFilesPre` 会在安装前自动补 `mewcode` 子目录（`$INSTDIR` 不含 app 名时 `StrCpy $INSTDIR "$INSTDIR\mewcode"`），所以实际装到 `D:\mewcode`；但目录页字段仍显示用户选的 `D:\`。若要"页面里就显示补全后的路径"，需要 `customPageAfterChangeDir` 自绘页面，待定。
+2. 图标黑边：`build/icon.png` 是不透明黑底 → 已重绘为透明底蓝圆 + 白色 M；新增 `build/icon.ico`（16/24/32/48/64/128/256，PNG 压缩项）。
+3. 安装明细为空：`SetDetailsPrint` 原来放在 `customHeader`（全局作用域，NSIS 报 `not valid outside Section or Function`）→ 移到 `preInit`（.onInit 内），并在 `customInstall` 打印目录/快捷方式。
+4. 快捷方式图标是 Electron 默认：`CreateShortCut` 增加 `IconFile "$INSTDIR\resources\icon.ico"`，`extraResources` 同时带 `icon.ico`；`win.icon: build/icon.ico`。
+5. exe 图标/版本：`signAndEditExecutable:false` 时 electron-builder 不做 rcedit，已改为**先 `--win dir` 打包，再用缓存里的 `rcedit-x64.exe` 手工写 icon/FileDescription/ProductName/FileVersion，最后 `--prepackaged` 构建 NSIS**；实测 exe VersionInfo 变为 `mewcode / mewcode / 0.1.0`。rcedit 来自 `desktop\.cache\electron-builder\winCodeSign\<hash>\rcedit-x64.exe`（该目录 7z 解压需排除 `darwin`，否则符号链接报错）。
+- 产物：`desktop/release16/mewcode-0.1.0-setup.exe`（213,693,652B）。
+6. 主题：顶部原生菜单栏与深色界面不一致；用户要求"跟随系统 + 可自选黑白"。待实现（`nativeTheme.themeSource` + 前端 Mantine colorScheme + 视图菜单）。

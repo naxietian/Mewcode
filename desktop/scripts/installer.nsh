@@ -7,14 +7,20 @@
   ShowInstDetails show
 !macroend
 
+; 解压阶段的明细打印需要在 .onInit（函数内）设置，customHeader 是全局作用域会报错
+!macro preInit
+  SetDetailsPrint both
+!macroend
+
 !macro customInstall
   SetDetailsPrint both
-  DetailPrint "Install dir: $INSTDIR"
-  DetailPrint "Creating shortcuts..."
-  CreateShortCut "$DESKTOP\mewcode.lnk" "$INSTDIR\mewcode.exe" "--no-sandbox"
+  DetailPrint "安装目录: $INSTDIR"
+  DetailPrint "写入运行时与 jar..."
+  DetailPrint "创建快捷方式..."
+  CreateShortCut "$DESKTOP\mewcode.lnk" "$INSTDIR\mewcode.exe" "--no-sandbox" "$INSTDIR\resources\icon.ico" 0
   CreateDirectory "$SMPROGRAMS\mewcode"
-  CreateShortCut "$SMPROGRAMS\mewcode\mewcode.lnk" "$INSTDIR\mewcode.exe" "--no-sandbox"
-  DetailPrint "Done."
+  CreateShortCut "$SMPROGRAMS\mewcode\mewcode.lnk" "$INSTDIR\mewcode.exe" "--no-sandbox" "$INSTDIR\resources\icon.ico" 0
+  DetailPrint "完成: $INSTDIR"
 !macroend
 
 !macro customUnInstall
