@@ -24,6 +24,7 @@ import {
   writeUserConfig,
   type SetupValues,
 } from './setup';
+import { appIconPath } from './assets';
 import { showSetupWindow } from './setupWindow';
 
 interface Backend {
@@ -46,6 +47,8 @@ trace(`boot argv=${process.argv.slice(1).join(' ')}`);
 let config: DesktopConfig = { ...DEFAULT_CONFIG };
 let mainWindow: BrowserWindow | null = null;
 let tray: Electron.Tray | null = null;
+const BUILD_STAMP = '2026-12-10 16:27 mask+tray+logfile';
+
 let quitting = false;
 let runtimeHome: RuntimeHome = { dir: '', redirected: false };
 
@@ -184,8 +187,10 @@ function logsDir(): string {
 /** 打开日志目录；目录不存在就建，openPath 失败就把真实路径告诉用户。 */
 function openLogsFolder(): void {
   const dir = logsDir();
-  logLine('main', 'logs folder requested');
-  void shell.openPath(dir).then((err) => {
+  logLine('main', 'logs open requested');
+  const file = join(dir, 'main.log');
+  if (!existsSync(file)) logLine('main', 'main.log missing, opening folder');
+  void shell.openPath(existsSync(file) ? file : dir).then((err) => {
     if (err) {
       void dialog.showMessageBox({
         type: 'info',
@@ -253,11 +258,12 @@ async function runSetup(): Promise<boolean> {
   const home = runtimeHome.dir;
   const fallbackWs = runtimeHome.redirected ? join(home, 'workspace') : defaultWorkspace(home);
   const existing = readProviderConfig(home);
-  const defaults: Partial<SetupValues> & { apiKeyMasked?: string } = {
+  const defaults: Partial<SetupValues> & { apiKeyMasked?: string; buildStamp?: string } = {
     protocol: existing?.protocol ?? DEFAULT_PROTOCOL,
     baseUrl: existing?.baseUrl ?? DEFAULT_BASE_URL,
     model: existing?.model ?? DEFAULT_MODEL,
     workspace: config.lastProject ?? fallbackWs,
+    buildStamp: BUILD_STAMP,
     ...(existing?.apiKey ? { apiKeyMasked: maskKey(existing.apiKey) } : {}),
   };
   const saved = await showSetupWindow({
@@ -461,6 +467,7 @@ app.whenReady().then(async () => {
       openLogs: () => openLogsFolder(),
       getUrl: () => backend.url,
     });
+    logLine('main', 'tray created');
 
     MenuSet();
     // 首启（开发态仓库里有配置，不会触发）：先让用户填 Key，再起后端。
@@ -474,6 +481,7 @@ app.whenReady().then(async () => {
     }
     await startBackend();
 
+    logLine('main', 'creating tray icon=' + String(appIconPath()));
     tray = createTray({
       show: () => mainWindow?.show(),
       quit: () => void shutdown(),
@@ -521,6 +529,9 @@ app.on('before-quit', (event) => {
 app.on('window-all-closed', () => {
   // 留在托盘，不退出；只有菜单/托盘"退出"才真正结束（AC-E7）
 });
+
+
+
 
 
 

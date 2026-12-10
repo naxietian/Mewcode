@@ -35,7 +35,8 @@ function html(defaults: Partial<SetupValues>): string {
 <h1>配置模型服务</h1>
 <p class="sub">填一次即可，保存在 ~/.mewcode/config.yaml。之后可从菜单「文件 → 设置 API Key…」修改。</p>
 <label>API Key</label>
-<input id="apiKey" type="password" placeholder="sk-..." autofocus>
+<p class="hint" id="keyHint"></p>
+<input id="apiKey" type="password" placeholder="留空 = 不修改现有 Key" autofocus>
 <label>Base URL</label>
 <input id="baseUrl">
 <label>模型名</label>
@@ -51,6 +52,7 @@ function html(defaults: Partial<SetupValues>): string {
 <label>工作目录</label>
 <div class="row"><input id="workspace" style="flex:1 1 auto"><button id="pick" style="flex:0 0 auto">浏览…</button></div>
 <div class="hint">后端以这个目录为工作区；文件和会话都记在这里。可以输入任意路径，也可以点「浏览…」选。</div>
+<div class="hint" id="build"></div>
 <div class="err" id="err"></div>
 <div class="actions">
   <button id="cancel">退出</button>
@@ -60,15 +62,12 @@ function html(defaults: Partial<SetupValues>): string {
   const d = ${d};
   const $ = (id) => document.getElementById(id);
   const masked = d.apiKeyMasked || '';
-  $('apiKey').value = masked || d.apiKey || '';
-  if (masked) { $('apiKey').type = 'text'; }
-  $('apiKey').addEventListener('focus', () => {
-    if ($('apiKey').type === 'text' && $('apiKey').value === masked) { $('apiKey').value = ''; $('apiKey').type = 'password'; }
-  });
+  if (masked) { $('keyHint').textContent = '当前已保存：' + masked + '（留空则不修改，填入新值则覆盖）'; }
   $('baseUrl').value = d.baseUrl || 'https://api.deepseek.com/v1';
   $('model').value = d.model || 'deepseek-v4.1-flash-1017';
   $('protocol').value = d.protocol || 'openai-compat';
   $('workspace').value = d.workspace || '';
+  if (d.buildStamp) $('build').textContent = '构建：' + d.buildStamp;
   $('cancel').onclick = () => window.mewcodeSetup.cancel();
   $('pick').onclick = async () => {
     const picked = await window.mewcodeSetup.pickDir($('workspace').value);
@@ -76,9 +75,9 @@ function html(defaults: Partial<SetupValues>): string {
   };
   $('save').onclick = async () => {
     const err = $('err');
-    const keepKey = !!masked && $('apiKey').value === masked;
+    const keepKey = !!masked && !$('apiKey').value.trim();
     const v = {
-      apiKey: keepKey ? '' : $('apiKey').value,
+      apiKey: $('apiKey').value,
       keepKey,
       baseUrl: $('baseUrl').value,
       model: $('model').value,
@@ -161,4 +160,7 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
     void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html(opts.defaults)));
   });
 }
+
+
+
 
