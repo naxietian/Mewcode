@@ -153,7 +153,7 @@
 - **产物 `desktop/release11/`**：`win-unpacked`（runtime 60.9MB + `mewcode.jar` 84,577,730B + `app.asar` 58,642B）、`mewcode-0.1.0-setup.exe` 213,674,396B、`mewcode-0.1.0-portable.zip` 259,941,179B。asar 已排除 `*.test.js`；`electron-builder.yml` 的 `files` 改为 `dist/**/*.js` + 排除测试。
 - **打包命令（干净可复现）**：`desktop` 下设 `ELECTRON_MIRROR`/`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE`/`TEMP=TMP=desktop\.cache\tmp`/`CSC_IDENTITY_AUTO_DISCOVERY=false`，然后 `npx electron-builder --win nsis --config.directories.output=release11`；便携包用 `tar -a -c -f release11\mewcode-0.1.0-portable.zip -C release11\win-unpacked .`（先放入 `启动-mewcode.cmd`）。输出目录被占用会报 `app-builder.exe ... ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`，换新目录即可。
 - **托盘**：仍按环境限制记录（对象创建成功、系统不显示），checklist AC-E6 已写口径。
-- **验收结果**：`checklist-m2.md` 自动全绿、手工 11/11（E6 托盘受限）、阶段 2 判定完成；`tasks-m2.md` 状态改为完成并追加 A4（accept-m2）/A5（单实例修复）。
+- **验收结果**：`checklist-m2.md` 已按 `release17` 回填：自动 6 项全绿（desktop 34、前端 34、accept-m2 PASS）、手工 11/11（E6 托盘按环境限制）；`tasks-m2.md` 状态改为完成并追加 A4（accept-m2）/A5（单实例修复）。
 
 **下一步**：阶段 3（或先走一次合并收尾：requesting-code-review → verification-before-completion → finishing-a-development-branch）。
 
