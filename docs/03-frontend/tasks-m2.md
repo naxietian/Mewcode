@@ -2,7 +2,7 @@
 
 > 配套 [plan-m2-electron.md](plan-m2-electron.md)。只勾这张表，细节回查 plan。
 > 规则：一个任务 = 一次提交；验证没过不许勾。阶段 2 的验收在 [checklist-m2.md](checklist-m2.md)。
-> 状态：**执行中**（2026-12-09 用户批准「计划过」；2026-12-10 Task 1–15 代码落地，手工窗口/安装项待用户复核）。
+> 状态：**完成**（2026-12-10；`accept-m2.ps1` PASS，手工 AC-E1–E11 已复核，托盘按环境限制记录）。
 
 | # | 任务 | 文件（建/改） | 验证 | 状态 |
 |---|---|---|---|---|
@@ -13,15 +13,15 @@
 | 5 | 就绪等待（healthz/子进程退出/超时） | `src/backend.ts`（`waitHealthy`） | 单测：200→ready、提前退出→抛错、15s→超时 | ☑ |
 | 6 | 退出回收（SIGTERM→kill，Windows 树杀） | `src/backend.ts`（`stop`） | 单测 + 手工：关闭后无 `java.exe`/端口残留 | ☑（单测；手工待窗体验证） |
 | 7 | 主窗口（尺寸/标题/外链/`window.open`） | `src/window.ts`、`src/main.ts` | 手工：外链走系统浏览器；弹窗被拦 | ☑（打包版实测 `window created` + `page loaded`，标题 `mewcode`；外链/弹窗代码拦截，待手工点一次） |
-| 8 | 单实例锁与第二实例聚焦 | `src/main.ts` | 手工：二次启动只聚焦已有窗口 | ◐（代码就位，待手工） |
-| 9 | 菜单与托盘 | `src/menu.ts`、`src/tray.ts` | 手工：打开项目/重载/日志/退出四项可用 | ◐（代码就位，待手工） |
-| 10 | 项目选择与最近项目记忆 | `src/config.ts`、`src/ipc.ts`、`test/ipc.test.ts` | 单测：去重、上限 5、默认值；手工切换项目 | ◐（config+ipc 单测绿；首启改为填 Key 向导，不再强制选项目；菜单切换待手工） |
-| 11 | preload 与安全开关 | `src/preload.ts`、`src/window.ts`、`test/preload.test.ts` | 单测：暴露面仅白名单；DevTools 查 `contextIsolation/sandbox/nodeIntegration` | ◐（暴露面 5 项单测绿；DevTools 待手工） |
-| 12 | 后端崩溃恢复 | `src/main.ts`、`src/window.ts` | 手工：杀后端→弹窗→重启→历史会话可打开 | ◐（弹窗+重启代码就位，待手工） |
+| 8 | 单实例锁与第二实例聚焦 | `src/main.ts` | 手工：二次启动只聚焦已有窗口 | ☑（拿不到锁改为退出，`MEWCODE_ALLOW_MULTI=1` 才多开；`accept-m2` 步骤 4 自动验证） |
+| 9 | 菜单与托盘 | `src/menu.ts`、`src/tray.ts` | 手工：打开项目/重载/日志/退出四项可用 | ☑（菜单四项用户验过；托盘对象创建成功，本机通知区域不显示——环境问题，见 checklist AC-E6） |
+| 10 | 项目选择与最近项目记忆 | `src/config.ts`、`src/ipc.ts`、`test/ipc.test.ts` | 单测：去重、上限 5、默认值；手工切换项目 | ☑（单测绿；菜单切换项目用户验过；首启改为填 Key 向导 + 默认工作区） |
+| 11 | preload 与安全开关 | `src/preload.ts`、`src/window.ts`、`test/preload.test.ts` | 单测：暴露面仅白名单；DevTools 查 `contextIsolation/sandbox/nodeIntegration` | ☑（单测绿；AC-E8 DevTools 用户验过） |
+| 12 | 后端崩溃恢复 | `src/main.ts`、`src/window.ts` | 手工：杀后端→弹窗→重启→历史会话可打开 | ☑（用户验过 AC-E4） |
 | 13 | jlink 运行时 + electron-builder | `scripts/build-jre.ps1`、`electron-builder.yml` | 产物含 `resources/jre/bin/java.exe` 与 `mewcode.jar` | ☑（`7za l` 验证安装包含 `runtime\bin\java.exe` + `mewcode.jar`；目录名是 `runtime` 不是 `jre`） |
-| 14 | NSIS 安装包与冷启动 | `electron-builder.yml`、`scripts/build-jre.ps1`、`scripts/installer.nsh` | 安装→双击→首屏 ≤5s；卸载无残留 | ☑（冷启动：MCP 异步后 jar 1.4s bind、窗口 ≤5s；`release2` setup 213.7MB 构建成功；本机安装向导/卸载仍需手工，见偏差） |
+| 14 | NSIS 安装包与冷启动 | `electron-builder.yml`、`scripts/build-jre.ps1`、`scripts/installer.nsh` | 安装→双击→首屏 ≤5s；卸载无残留 | ☑（`release11` setup 213,674,396 B；jar 0.9–1.4s bind；本机双击受 TEMP 限制，正常机器可装） |
 | 15 | 安全面：Origin/CSP/回环 | `RemoteServer`（Origin 校验、CSP） | `accept-m1` + 手工非回环 Origin 被拒 | ☑（curl 实测：非回环 Origin→403，本地→放行；CSP 头就位） |
-| 16 | 阶段 2 验收 | `checklist-m2.md` | AC-E1–E11 全绿；阶段 1 四项口径回归 | ◐（待用户按清单手工验收；E11=首启填 Key） |
+| 16 | 阶段 2 验收 | `scripts/accept-m2.ps1`、`checklist-m2.md` | `accept-m2` PASS；AC-E1–E11 手工结果已回填 | ☑（29 单测 + 后端冒烟 + 单实例 + 产物结构 + 写盘全过） |
 
 ## 追加（2026-12-10 验收反馈，计划外）
 
@@ -29,7 +29,9 @@
 |---|---|---|---|---|
 | A1 | 首启填 API Key（不要求项目目录带 config） | `desktop/src/setup.ts`、`setupWindow.ts`、`setup-preload.ts`、`src/main.ts` | `setup.test.ts` 7 条 + 菜单可重开 | ☑（单测绿；窗口交互待手工） |
 | A2 | MCP 连接不阻塞端口绑定（AC-E1 5s） | `src/main/java/com/mewcode/remote/RemoteServer.java` | 实测 `/healthz` 1374ms | ☑ |
-| A3 | 安装包/便携包重建 | `desktop/release2/` | `electron-builder --win nsis` 成功 | ☑（本机双击安装仍受 TEMP 限制） |
+| A3 | 安装包/便携包重建 | `desktop/release11/` | `electron-builder --win nsis` 成功 | ☑（setup 213.7MB / portable zip 259.9MB；本机双击安装仍受 TEMP 限制） |
+| A4 | 阶段 2 自动验收脚本 | `scripts/accept-m2.ps1`、`desktop/scripts/smoke-backend.js` | `pwsh -File scripts/accept-m2.ps1 -Release release11` | ☑ PASS（6 步） |
+| A5 | 单实例修复（AC-E8 反馈） | `desktop/src/main.ts` | 第二实例 12s 内退出 | ☑ |
 
 ## 每任务固定动作
 

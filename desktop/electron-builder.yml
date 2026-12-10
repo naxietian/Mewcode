@@ -9,7 +9,8 @@ directories:
   buildResources: build
 
 files:
-  - dist/**
+  - dist/**/*.js
+  - '!dist/**/*.test.js'
   - package.json
 
 extraResources:

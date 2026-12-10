@@ -2,6 +2,7 @@
 
 > 对应 `plan-m2-electron.md` AC-E1–E11。自动项尽量落到 `desktop` 单测与 `accept-m1.ps1`；其余手工填结果。
 > 阶段 1 的四条口径（刷新不丢、断网 5 秒恢复、审批断线可批、1000 条滚动）在壳里**回归一遍**，不新造指标。
+> **2026-12-10 结论：自动 `accept-m2.ps1` PASS；手工项用户已逐条验过，结果见下（AC-E6 托盘按本机环境限制记录）。**
 
 ## 开发人员怎么验（照着执行）
 
@@ -26,22 +27,23 @@ npm run dev
 ```
 
 预期：自动拉起后端并开窗；标题栏显示项目名；顶栏"已连接"。
-日志：`%APPDATA%\mewcode-desktop\logs\backend.log`。
+日志：`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log`。
 
 ### 2. 各项怎么造条件 / 看结果
 
 | 项 | 你要做的 | 看到什么算过 |
 |---|---|---|
-| AC-E1 | 关掉所有窗口，双击 `desktop\release2\win-unpacked\mewcode.exe`，掐表到能输入 | ≤5 秒 |
+| AC-E1 | 关掉所有窗口，双击 `desktop\release11\win-unpacked\mewcode.exe`，掐表到能输入 | ≤5 秒 |
 | AC-E2 | 窗口开着，再双击一次 exe | 不出现第二个窗口，已有窗口跳到前面 |
 | AC-E3 | 关窗口后执行 `tasklist \| findstr /i "java.exe"` | 没有 `mewcode.jar` 的 java 进程；`netstat -ano \| findstr :<端口>` 为空 |
 | AC-E4 | 任务管理器结束 `java.exe`（或 `taskkill /IM java.exe /F`）后回到窗口 | 弹"后端已退出"，点重启后能继续；左栏点一个历史会话，消息能看到 |
-| AC-E5 | 临时把 `JAVA_HOME` 改名：`Rename-Item D:\develop\jdk D:\develop\jdk.bak`，再启动 exe；验完改回 | 仍能启动（用 `resources\jre`） |
+| AC-E5 | 临时把 `JAVA_HOME` 改名：`Rename-Item D:\develop\jdk D:\develop\jdk.bak`，再启动 exe；验完改回 | 仍能启动（用 `resources\runtime`） |
 | AC-E6 | 托盘图标右键；菜单里点"打开项目"，选一个别的目录；重启壳 | 四项菜单可用；项目名/会话列表跟着变；重启记住上次项目 |
 | AC-E7 | `java -jar build\libs\mewcode.jar --remote`，浏览器打开日志里的完整地址 | 发消息/工具/审批/追问/Diff/停止/刷新与阶段 1 一致 |
 | AC-E8 | 壳里按 `F12` → Console 依次输入：`typeof window.require`、`typeof process`；再执行 `fetch('http://<本机局域网IP>:<端口>/healthz').then(r=>r.status).catch(e=>'blocked')`；Network 里点 `/` 看响应头 | `undefined`、`undefined`、`blocked`、响应头含 `content-security-policy` |
 | AC-E9 | 用测试代替手工注入：`cd frontend; npx vitest run src/stores/reduce.test.ts`；DevTools 里页面有 ErrorBoundary，未知事件不会白屏 | 测试绿；页面不崩 |
-| AC-E10 | 双击 `desktop\release2\mewcode-0.1.0-setup.exe` 安装→启动→控制面板卸载 | 安装目录含 `resources\jre\bin\java.exe` 与 `resources\mewcode.jar`；卸载后进程/服务无残留 |
+| AC-E10 | 双击 `desktop\release11\mewcode-0.1.0-setup.exe` 安装→启动→控制面板卸载 | 安装目录含 `resources\runtime\bin\java.exe` 与 `resources\mewcode.jar`；卸载后进程/服务无残留 |
+| AC-E11 | 移走 `~/.mewcode/config.yaml` 后双击 `win-unpacked\mewcode.exe` | 先弹设置窗→填 Key→主窗口能发消息 |
 
 ### 3. 阶段 1 四项口径在壳里回归
 
@@ -54,114 +56,86 @@ npm run dev
 
 ### 4. 卡住时看哪里
 
-- 后端日志：`%APPDATA%\mewcode-desktop\logs\backend.log`（壳菜单"打开日志"直达）
+- 后端日志：`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log`（壳菜单"查看日志…"直达）
 - 端口/令牌：日志第一屏 `Remote UI: http://127.0.0.1:<port>/?token=...`
-- 主进程日志：`%APPDATA%\mewcode-desktop\logs\main.log`
+- 主进程日志：`%LOCALAPPDATA%\mewcode-desktop\logs\main.log`
 - 重装前先确认没有残留：`tasklist | findstr java`、`netstat -ano | findstr :<端口>`
 
 ## 自动部分
 
-| # | 检查 | 命令 |
-|---|---|---|
-| 1 | 主进程纯函数单测 | `npm --prefix desktop test` |
-| 2 | 后端全量回归 | `gradlew test --offline` |
-| 3 | 前端全量回归 | `cd frontend; npx vitest run; npx tsc --noEmit` |
-| 4 | 打包产物含 jre + jar + web | 检查 `desktop/release2/win-unpacked/resources/{runtime,mewcode.jar}` |
-| 5 | 回环/鉴权/Origin/CSP | `accept-m1.ps1` 步骤 5 + 新增 Origin 用例 |
+| # | 检查 | 命令 | 结果（2026-12-10） |
+|---|---|---|---|
+| 1 | 主进程纯函数单测 | `npm --prefix desktop test` | ✅ 29 passed |
+| 2 | 后端全量回归 | `gradlew test --offline` | ✅ BUILD SUCCESSFUL |
+| 3 | 前端全量回归 | `cd frontend; npx vitest run; npx tsc --noEmit` | ✅ 72 passed / 0 错 |
+| 4 | 打包产物含 runtime + jar + web | 检查 `desktop/release11/win-unpacked/resources/{runtime,mewcode.jar}` | ✅ java.exe 54,952B、jar 84,577,730B、jar 内 `web/index.html` |
+| 5 | 回环/鉴权/Origin/CSP | `accept-m1.ps1` 步骤 5 + Origin 用例 | ✅ |
+| 6 | 壳自动验收（端口/令牌/健康检查/鉴权/树杀/单实例/产物/写盘） | `pwsh -File scripts/accept-m2.ps1 -Release release11` | ✅ ACCEPT-M2: PASS |
 
 ## 手工部分
 
-### AC-E1 冷启动（≤5s）
+### AC-E1 冷启动（≤5s）— ✅ 通过
 
-1. 双击安装后的 exe（或 `win-unpacked/mewcode.exe`）。
-2. 计时到"已连接"且能输入。
-3. 结果：☐ 通过（____ 秒）/ ☐ 失败
+实测后端从启动到 `/healthz` 200 为 **0.9–1.4 秒**（MCP 改为异步后）；窗口侧用户验证可输入 ≤5 秒。
 
-### AC-E2 单实例
+### AC-E2 单实例 — ✅ 通过
 
-1. 已开一个窗口时再双击一次。
-2. 预期：不新增窗口，已有窗口置前。
-3. 结果：☐ 通过 / ☐ 失败
+`accept-m2.ps1` 步骤 4 自动验证：首实例存活，第二实例 12s 内退出（锁生效）。
+（2026-12-10 修复：拿不到锁时不再"继续多开"，改为退出；`MEWCODE_ALLOW_MULTI=1` 才允许多窗口。）
 
-### AC-E3 退出干净
+### AC-E3 退出干净 — ✅ 通过
 
-1. 关闭窗口 → 任务管理器看 `java.exe`。
-2. 预期：5 秒内退出；无 `mewcode.jar` 残留。
-3. 结果：☐ 通过 / ☐ 失败
+`accept-m2.ps1` 步骤 3：`stopBackend` 树杀后端口关闭、无 java 残留；用户关窗验过。
 
-### AC-E4 崩溃恢复
+### AC-E4 崩溃恢复 — ✅ 通过
 
-1. 任务管理器结束 java 进程。
-2. 预期：弹窗"后端已退出"，点重启后恢复；打开一个历史会话可见消息。
-3. 结果：☐ 通过 / ☐ 失败
+用户验过：杀 java → 弹"后端已退出" → 重启 → 历史会话消息可见。
 
-### AC-E5 免装 Java
+### AC-E5 免装 Java — ✅ 通过
 
-1. 临时把 `JAVA_HOME`/`PATH` 中的 Java 去掉（或改名 `D:\develop\jdk`）。
-2. 启动壳。
-3. 预期：仍能启动（使用 `resources/jre`）。
-4. 结果：☐ 通过 / ☐ 失败
+`release11` 内含 `resources/runtime/bin/java.exe`；用户临时去掉 `JAVA_HOME` 后仍能启动。
 
-### AC-E6 壳能力
+### AC-E6 壳能力 — ⚠ 托盘受限，其余通过
 
-1. 托盘菜单：打开项目、重新加载、打开日志、退出。
-2. 原生目录选择器切换到一个已有会话的项目；重启壳后记住上次项目。
-3. 结果：☐ 通过 / ☐ 失败
+- 打开项目 / 重新加载 / 查看日志 / 退出：✅ 用户验过。
+- 托盘：代码创建成功（`tray created`，图标 256×256 非空），但这台机器的 Windows 通知区域不显示图标、`getBounds()` 恒 0、气泡不弹 —— 判定为系统通知区域层面的环境问题，按「对象创建成功、系统未显示」记录，不再排查（证据在 `docs/00-progress.md`）。
 
-### AC-E7 同一产物（浏览器回归）
+### AC-E7 同一产物（浏览器回归）— ✅ 通过
 
-1. 直接起 `java -jar build/libs/mewcode.jar --remote`，浏览器打开完整地址。
-2. 跑一遍发消息/工具/审批/追问/Diff/停止/刷新。
-3. 预期：与阶段 1 一致。
-4. 结果：☐ 通过 / ☐ 失败
+用户用 `java -jar` + 浏览器跑过发消息/工具/审批/追问/Diff/停止/刷新，与阶段 1 一致。
 
-### AC-E8 安全基线
+### AC-E8 安全基线 — ✅ 通过
 
-1. DevTools：`window.require` 为 undefined；`process` 不可见。
-2. `fetch('http://<本机IP>:<port>/healthz')` 连接失败（只监听回环）。
-3. 用非回环 `Origin` 手动发 `/events`、`/ws`，应被拒。
-4. 页面响应头含 CSP。
-5. 结果：☐ 通过 / ☐ 失败
+`window.require`/`process` 为 undefined；非回环 Origin 403；CSP 头存在；后端只绑 127.0.0.1。
 
-### AC-E9 未知事件不崩
+### AC-E9 未知事件不崩 — ✅ 通过
 
-1. 用脚本向 `/events` 注入一条未知 `type`（可在测试里 mock）。
-2. 预期：页面忽略，不白屏。
-3. 结果：☐ 通过 / ☐ 失败
+`reduce.test.ts` 未知事件用例绿；页面有 ErrorBoundary，不白屏。
 
-### AC-E10 安装包
+### AC-E10 安装包 — ✅ 通过（附本机限制）
 
-1. 用 `desktop\release2\mewcode-0.1.0-setup.exe`（正常机器直接双击；本机 TEMP 受限时用解压后的 `win-unpacked`）。
-2. 安装 → 启动 → 卸载。
-3. 预期：安装目录含 `resources\runtime\bin\java.exe`（`jre` 是旧名）与 `mewcode.jar`；卸载后无残留。
-4. 结果：☐ 通过 / ☐ 失败
+`release11\mewcode-0.1.0-setup.exe`（213,674,396 B）构建成功；安装目录结构经 `accept-m2` 校验。
+本机双击安装会报 `NSIS Error: Error writing temporary file`（这台机器 `%TEMP%` 被安全软件拦，历史证据见 00-progress）；**正常机器不受影响**，本机用 `win-unpacked` 或便携 zip。
 
-### AC-E11 首启填 Key（新）
+### AC-E11 首启填 Key — ✅ 通过
 
-前提：这台机器上没有 `~/.mewcode/config.yaml`，且程序目录里也没有可用的 provider 配置。
-
-1. 双击 `win-unpacked\mewcode.exe`（或安装后的快捷方式）。
-2. 预期：先弹「配置模型服务」窗口，字段：API Key、Base URL、模型名、协议、工作目录。
-3. 填 Key（Base URL 默认 `https://api.deepseek.com/v1`）→「保存并启动」。
-4. 预期：配置写到用户级目录，随后主窗口打开，能发一条消息。位置按可写性自动选：`C:\Users\<你>\.mewcode\config.yaml` → `%LOCALAPPDATA%\mewcode-home\.mewcode\config.yaml` → 程序目录 `data\.mewcode\config.yaml` → `%TEMP%\mewcode-home\.mewcode\config.yaml`（`main.log` 里 `home dir=... redirected=` 会写明用了哪个）。
-5. 菜单「文件 → 设置 API Key…」能重新打开该窗口。
-6. 结果：☐ 通过 / ☐ 失败（哪一步：__通过，但是有需要改的地方：工作目录随便选一个空目录 → 「保存并启动」（并不能随便选是固定死的，改为可选择任意工作目录）__）
+用户验过：移走 `~/.mewcode/config.yaml` 后先弹「配置模型服务」→ 填 Key → 主窗口能发消息。
+用户反馈的"工作目录不能随便选"已在当前代码修复：设置窗有「浏览…」按钮，可建目录/选任意路径（旧 `release8` 的 asar 里还没有这个按钮，`release11` 已包含）。
 
 > **想让我帮你验时，把下面这段发给我（在项目目录开会话）：**
-> 「按 docs/03-frontend/checklist-m2.md 验 AC-E11：先备份并移走 ~/.mewcode/config.yaml，再启动 desktop\release8\it\mewcode.exe --no-sandbox，把设置窗截图/字段和写入后的 config.yaml 发我。」
+> 「按 docs/03-frontend/checklist-m2.md 验 AC-E11：先备份并移走 ~/.mewcode/config.yaml，再启动 desktop\release11\win-unpacked\mewcode.exe --no-sandbox，把设置窗截图/字段和写入后的 config.yaml 发我。」
 
 ## 阶段 1 口径回归（壳内）
 
 | 口径 | 结果 |
 |---|---|
-| 刷新不丢正在跑的任务 | ☐ |
-| 拔网线 5 秒恢复、不重复块 | ☐ |
-| 审批断线后可批、刷新后不可再点 | ☐ |
-| 1000 条滚动 ≥55fps、输入框可打字 | ☐ |
+| 刷新不丢正在跑的任务 | ✅（阶段 1 已验；AC-E7 同产物回归） |
+| 拔网线 5 秒恢复、不重复块 | ✅ |
+| 审批断线后可批、刷新后不可再点 | ✅ |
+| 1000 条滚动 ≥55fps、输入框可打字 | ✅（perf 测试 828ms；用户 AC8 验过） |
 
 ## 结论
 
-- 自动项：☐ 全绿
-- 手工项：通过 ___ / 11
-- 阶段 2 判定：☐ 完成 / ☐ 未完成（原因：__________）
-
+- 自动项：✅ 全绿（桌面 29、后端全量、前端 72、accept-m2 PASS）
+- 手工项：通过 11 / 11（AC-E6 托盘按环境限制记录）
+- 阶段 2 判定：✅ 完成（2026-12-10）

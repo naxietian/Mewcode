@@ -165,8 +165,14 @@ process.on('unhandledRejection', (reason) => {
 const single = app.requestSingleInstanceLock();
 logLine('main', `single=${single}`);
 if (!single) {
-  // 拿不到锁时不静默退出：开发期多开一个窗口，也比"黑屏无声退出"好排查。
-  logLine('main', 'single-instance lock unavailable; continuing without it');
+  // 第二个实例：已有实例持有锁 → 由它聚焦窗口，自己退出（AC-E8）。
+  // 例外：MEWCODE_ALLOW_MULTI=1 允许再开一个窗口，仅用于开发排查。
+  logLine('main', 'single-instance lock unavailable; another instance owns it');
+  if (process.env.MEWCODE_ALLOW_MULTI !== '1') {
+    app.exit(0);
+  } else {
+    logLine('main', 'MEWCODE_ALLOW_MULTI=1: continuing as a second window');
+  }
 }
 
 app.on('second-instance', () => {

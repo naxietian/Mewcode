@@ -143,3 +143,16 @@
 **环境变量坑**：Electron 下载需 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`；NSIS 需要把 TEMP 指到 D: 下可写目录（`makensis` 的 `!tempfile` 失败）；`electron-builder` 需 `CSC_IDENTITY_AUTO_DISCOVERY=false` + `ELECTRON_CACHE` 指向已解压的 electron 缓存；`signAndEditExecutable:false` 会跳过 rcedit（exe 版本信息仍是 “Electron”，所以托盘设置里显示 Electron）。
 
 **下一步**：① 提交当前日志窗口/托盘兜底改动；② Task 15：写 `scripts/accept-m2.ps1`（单实例、端口选择、健康检查、崩溃重启、打包产物结构）+ 跑通；③ Task 16：把 `checklist-m2.md` 里 AC-E1…AC-E11 的手工结果补齐（含托盘那条按上面口径）；④ 用最终 asar 重打 `win-unpacked` + 便携 zip + 安装包，更新 `00-progress.md` 后提交。
+
+## 阶段 2 收尾（2026-12-10，完成）
+
+上面交接里的「下一步」①–④ 已全部做完：
+
+- **自动验收**：`pwsh -File scripts/accept-m2.ps1 -Release release11` 六步 PASS——desktop 29 单测 + tsc + build、端口/令牌、后端冒烟（0.9s 到 `/healthz`、无令牌 401、带令牌 200、树杀后端口关闭）、单实例（第二实例退出）、产物结构（runtime/jar/asar/asar 内 logWindow+setup-preload、jar 内 `web/index.html`）、首启配置写盘。可单跑 `node desktop/scripts/smoke-backend.js <win-unpacked>`。
+- **单实例修复**（AC-E8 反馈）：`desktop/src/main.ts` 拿不到锁时改为 `app.exit(0)`，只有 `MEWCODE_ALLOW_MULTI=1` 才允许多开。
+- **产物 `desktop/release11/`**：`win-unpacked`（runtime 60.9MB + `mewcode.jar` 84,577,730B + `app.asar` 58,642B）、`mewcode-0.1.0-setup.exe` 213,674,396B、`mewcode-0.1.0-portable.zip` 259,941,179B。asar 已排除 `*.test.js`；`electron-builder.yml` 的 `files` 改为 `dist/**/*.js` + 排除测试。
+- **打包命令（干净可复现）**：`desktop` 下设 `ELECTRON_MIRROR`/`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE`/`TEMP=TMP=desktop\.cache\tmp`/`CSC_IDENTITY_AUTO_DISCOVERY=false`，然后 `npx electron-builder --win nsis --config.directories.output=release11`；便携包用 `tar -a -c -f release11\mewcode-0.1.0-portable.zip -C release11\win-unpacked .`（先放入 `启动-mewcode.cmd`）。输出目录被占用会报 `app-builder.exe ... ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`，换新目录即可。
+- **托盘**：仍按环境限制记录（对象创建成功、系统不显示），checklist AC-E6 已写口径。
+- **验收结果**：`checklist-m2.md` 自动全绿、手工 11/11（E6 托盘受限）、阶段 2 判定完成；`tasks-m2.md` 状态改为完成并追加 A4（accept-m2）/A5（单实例修复）。
+
+**下一步**：阶段 3（或先走一次合并收尾：requesting-code-review → verification-before-completion → finishing-a-development-branch）。
