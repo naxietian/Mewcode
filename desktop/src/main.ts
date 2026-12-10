@@ -3,7 +3,7 @@
  * 退出时先关后端再退；静态页与数据面都来自本机 jar，壳不碰协议。
  */
 import { app, BrowserWindow, clipboard, dialog, Menu, shell } from 'electron';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { backendUrl, buildSpawnPlan, newToken, pickPort, stopBackend, waitHealthy } from './backend';
@@ -27,9 +27,9 @@ import {
 import { showSetupWindow } from './setupWindow';
 import { showLogWindow } from './logWindow';
 
-// 托盘/通知区的名字取可执行文件描述，不打 rcedit 时会显示成 “Electron”。
+// AUMID 与 electron-builder 的 appId 一致，通知/快捷方式才能归到同一个应用名下。
 app.setName('mewcode');
-app.setAppUserModelId(process.execPath);
+app.setAppUserModelId('com.mewcode.desktop');
 
 interface Backend {
   child: ChildProcess | null;
@@ -54,6 +54,10 @@ let tray: Electron.Tray | null = null;
 const BUILD_STAMP = '2026-12-10 17:05 exeico+aumid';
 
 let quitting = false;
+/** 主动停后端（重启/切换项目/改 Key）时置 true，避免把"预期退出"当成崩溃弹窗。 */
+let expectingExit = false;
+/** 重启串行化：连点两次重启时第二次等第一次完成，避免第一个等待被杀的子进程。 */
+let restartGate: Promise<void> = Promise.resolve();
 let runtimeHome: RuntimeHome = { dir: '', redirected: false };
 
 interface RuntimeHome {
@@ -101,6 +105,7 @@ function writable(dir: string): boolean {
     mkdirSync(dir, { recursive: true });
     const probe = join(dir, `.write-probe-${process.pid}`);
     writeFileSync(probe, 'ok');
+    unlinkSync(probe);
     return true;
   } catch {
     return false;
@@ -146,7 +151,8 @@ const gpuSwitches = (process.env.MEWCODE_GPU_SWITCHES ?? 'disable-gpu,disable-gp
 for (const name of gpuSwitches) app.commandLine.appendSwitch(name);
 logLine('main', `boot switches=${gpuSwitches.join('|')} runAsNode=${process.env.ELECTRON_RUN_AS_NODE ?? ''} argv=${process.argv.slice(1).join(' ')}`);
 
-// 启动早期崩溃也要留痕：主进程异常先写日志再退出。
+// 启动早期崩溃也要留痕：主进程异常先写日志、同步杀掉后端进程树再退出，
+// 否则异常退出会留下 java.exe 占着会话库（见 00-progress「后端孤儿进程」）。
 process.on('uncaughtException', (e) => {
   try {
     const dir = join(app.getPath('userData'), 'logs');
@@ -154,6 +160,14 @@ process.on('uncaughtException', (e) => {
     appendFileSync(join(dir, 'crash.log'), `${new Date().toISOString()} ${e.stack ?? e.message}\n`);
   } catch {
     /* ignore */
+  }
+  const pid = backend.child?.pid;
+  if (pid) {
+    try {
+      spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 });
+    } catch {
+      /* ignore */
+    }
   }
   app.exit(1);
 });
@@ -168,7 +182,7 @@ if (!single) {
   // 第二个实例：已有实例持有锁 → 由它聚焦窗口，自己退出（AC-E8）。
   // 例外：MEWCODE_ALLOW_MULTI=1 允许再开一个窗口，仅用于开发排查。
   logLine('main', 'single-instance lock unavailable; another instance owns it');
-  if (process.env.MEWCODE_ALLOW_MULTI !== '1') {
+  if (process.env.MEWCODE_ALLOW_MULTI !== '1' || app.isPackaged) {
     app.exit(0);
   } else {
     logLine('main', 'MEWCODE_ALLOW_MULTI=1: continuing as a second window');
@@ -176,11 +190,7 @@ if (!single) {
 }
 
 app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  }
+  showMainWindow();
 });
 
 function userData(...parts: string[]): string {
@@ -192,6 +202,24 @@ function logsDir(): string {
   const dir = join(app.getPath('userData'), 'logs');
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+/** 取仍然存活的窗口；窗口已关（关闭即退出）时返回 null，调用方决定要不要重开。 */
+function liveWindow(): BrowserWindow | null {
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
+  return BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null;
+}
+
+/** 托盘/第二实例的"显示窗口"：有就聚焦，没有就按现有后端状态重开（不重复 spawn）。 */
+function showMainWindow(): void {
+  const win = liveWindow();
+  if (!win) {
+    void startBackend();
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 
 /** 打开日志目录；openPath 被安全软件拦截时依次退回 explorer / 复制路径。 */
@@ -401,29 +429,37 @@ async function startBackend(): Promise<void> {
 
     child.on('exit', (code, signal) => {
       logLine('backend', `exit code=${code} signal=${signal}`);
-      if (!quitting && mainWindow) void offerRestart(code);
+      // 主动重启/切换项目/改 Key 时子进程也会退出，别误报"后端崩溃"。
+      if (!quitting && !expectingExit) void offerRestart(code);
     });
 
     const url = `${backend.url}/?token=${token}`;
-    if (mainWindow) {
-      await mainWindow.loadURL(url);
+    const existing = liveWindow();
+    if (existing) {
+      await existing.loadURL(url);
       return;
     }
-    mainWindow = createWindow(url, config.window, {
+    const win = createWindow(url, config.window, {
       preloadPath: join(__dirname, 'preload.js'),
       onStateChange: (state) => saveConfig({ ...config, window: state }),
       onExternal: (target) => void shell.openExternal(target),
     });
+    mainWindow = win;
+    win.on('closed', () => {
+      if (mainWindow === win) mainWindow = null;
+      logLine('main', 'window closed');
+    });
     logLine('main', `window created url=${url}`);
-    mainWindow.once('show', () => logLine('main', 'window shown'));
-    mainWindow.webContents.on('did-finish-load', () => logLine('main', 'page loaded'));
-    mainWindow.webContents.on('did-fail-load', (_e, code, desc) => logLine('main', `page failed ${code} ${desc}`));
+    win.once('show', () => logLine('main', 'window shown'));
+    win.webContents.on('did-finish-load', () => logLine('main', 'page loaded'));
+    win.webContents.on('did-fail-load', (_e, code, desc) => logLine('main', `page failed ${code} ${desc}`));
   } catch (e) {
     const raw = e instanceof Error ? e.message : String(e);
     const message = stderrTail ? `${raw}\n\n后端 stderr：\n${stderrTail}` : raw;
     logLine('main', `backend failed: ${message}`);
-    if (mainWindow) {
-      await dialog.showMessageBox(mainWindow, {
+    const win = liveWindow();
+    if (win) {
+      await dialog.showMessageBox(win, {
         type: 'error',
         title: '后端启动失败',
         message,
@@ -445,8 +481,9 @@ async function startBackend(): Promise<void> {
 }
 
 async function offerRestart(code: number | null): Promise<void> {
-  if (!mainWindow || quitting) return;
-  const r = await dialog.showMessageBox(mainWindow, {
+  const win = liveWindow();
+  if (!win || quitting) return;
+  const r = await dialog.showMessageBox(win, {
     type: 'warning',
     title: '后端已停止',
     message: `后端进程退出（code=${code ?? '?'}）`,
@@ -471,9 +508,20 @@ export async function switchProject(dir: string): Promise<void> {
 }
 
 export async function restartBackend(): Promise<void> {
-  await stopBackend(backend.child ?? {});
-  backend.child = null;
-  await startBackend();
+  // 串行化：菜单连点/切换项目与改 Key 叠加时，后一次等前一次完成，避免抢同一个子进程。
+  restartGate = restartGate.then(async () => {
+    expectingExit = true;
+    try {
+      await stopBackend(backend.child ?? {});
+    } finally {
+      backend.child = null;
+      expectingExit = false;
+    }
+    await startBackend();
+  });
+  return restartGate.catch((e: unknown) => {
+    logLine('main', `restart failed: ${e instanceof Error ? e.message : String(e)}`);
+  });
 }
 
 async function shutdown(): Promise<void> {
@@ -494,10 +542,11 @@ app.whenReady().then(async () => {
     logLine('main', `home dir=${runtimeHome.dir} redirected=${runtimeHome.redirected}`);
     registerIpc({
       selectProject: async () => {
-        const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
-          title: '选择项目目录',
-          properties: ['openDirectory', 'createDirectory'],
-        });
+        const parent = liveWindow();
+        const options = { title: '选择项目目录', properties: ['openDirectory', 'createDirectory'] as const };
+        const r = parent
+          ? await dialog.showOpenDialog(parent, { ...options, properties: [...options.properties] })
+          : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
         if (!r.canceled && r.filePaths[0]) await switchProject(r.filePaths[0]);
       },
       switchProject,
@@ -520,7 +569,9 @@ app.whenReady().then(async () => {
     if (!tray) {
       tray = createTray(
         {
-          show: () => mainWindow?.show(),
+          show: showMainWindow,
+          reload: () => liveWindow()?.webContents.reload(),
+          viewLogs: showLogsInApp,
           quit: () => void shutdown(),
         },
         (m) => logLine('main', m),
@@ -535,7 +586,9 @@ app.whenReady().then(async () => {
         tray.destroy();
         tray = createTray(
           {
-            show: () => mainWindow?.show(),
+            show: showMainWindow,
+            reload: () => liveWindow()?.webContents.reload(),
+            viewLogs: showLogsInApp,
             quit: () => void shutdown(),
           },
           (m) => logLine('main', `recreate: ${m}`),
@@ -546,8 +599,7 @@ app.whenReady().then(async () => {
     }, 2000);
 
     app.on('activate', () => {
-      if (mainWindow) mainWindow.show();
-      else void startBackend();
+      showMainWindow();
     });
   } catch (e) {
     const msg = e instanceof Error ? (e.stack ?? e.message) : String(e);
@@ -560,10 +612,11 @@ app.whenReady().then(async () => {
 function MenuSet(): void {
   const menu = buildMenu({
     onSelectProject: async () => {
-      const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
-        title: '选择项目目录',
-        properties: ['openDirectory'],
-      });
+      const parent = liveWindow();
+      const options = { title: '选择项目目录', properties: ['openDirectory'] as const };
+      const r = parent
+        ? await dialog.showOpenDialog(parent, { ...options, properties: [...options.properties] })
+        : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
       if (!r.canceled && r.filePaths[0]) await switchProject(r.filePaths[0]);
     },
     onSetupApiKey: () => {
@@ -590,7 +643,8 @@ app.on('before-quit', (event) => {
 });
 
 app.on('window-all-closed', () => {
-  // 留在托盘，不退出；只有菜单/托盘"退出"才真正结束（AC-E7）
+  // 关闭窗口即退出应用（plan-m2 §1 的决定）：先回收后端，避免留下占会话库的 java.exe。
+  if (!quitting) void shutdown();
 });
 
 

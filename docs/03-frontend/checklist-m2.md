@@ -95,7 +95,12 @@ npm run dev
 
 `release11` 内含 `resources/runtime/bin/java.exe`；用户临时去掉 `JAVA_HOME` 后仍能启动。
 
-### AC-E6 壳能力 — ⚠ 托盘受限，其余通过
+'
+### AC-E6 壳能力 — ⚠ 托盘按环境记录，其余通过（2026-12-10 评审后复测 release12）
+
+- 打开项目 / 重新加载 / 查看日志 / 退出：✅ 用户验过；托盘菜单现为 4 项（显示/重新加载/查看日志/退出），代码复核通过。
+- 托盘图标：release12 已打包 `resources/icon.png`（256×256，`asar` 外），代码在图标为空时用 `app.getFileIcon` 兜底；**系统通知区是否显示待用 release12 复验**。若仍不显示，按「对象创建成功、本机通知区域不显示」记录（旧的 256px 证据在 `00-progress.md`）。
+'
 
 - 打开项目 / 重新加载 / 查看日志 / 退出：✅ 用户验过。
 - 托盘：代码创建成功（`tray created`，图标 256×256 非空），但这台机器的 Windows 通知区域不显示图标、`getBounds()` 恒 0、气泡不弹 —— 判定为系统通知区域层面的环境问题，按「对象创建成功、系统未显示」记录，不再排查（证据在 `docs/00-progress.md`）。
@@ -106,7 +111,11 @@ npm run dev
 
 ### AC-E8 安全基线 — ✅ 通过
 
-`window.require`/`process` 为 undefined；非回环 Origin 403；CSP 头存在；后端只绑 127.0.0.1。
+'
+`window.require`/`process` 为 undefined；非回环 Origin 对 HTTP 与 WS 均拒绝（WS 在 `onConnect` 校验，1008）；CSP 头存在；后端只绑 127.0.0.1。
+
+> 2026-12-10 评审修正：渲染层安全开关（`contextIsolation:true`、`sandbox:true`、`nodeIntegration:false`）都在；但本机 Chromium 沙箱起不来（`0x80000003`），打包版默认带 `--no-sandbox`（`main.ts` 自动重启补参数，`MEWCODE_SANDBOX=1` 可关掉该兜底）。因此本 AC 不再声称"OS 进程沙箱已验证"，只声称"渲染进程隔离 + 回环 Origin + 令牌"；正式发版应在能跑沙箱的机器/CI 上复验。
+'
 
 ### AC-E9 未知事件不崩 — ✅ 通过
 

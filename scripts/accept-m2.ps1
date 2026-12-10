@@ -16,9 +16,11 @@ function Fail($m) { $script:fail++; Write-Host "   FAIL: $m" -ForegroundColor Re
 function Ok($m) { Write-Host "   OK: $m" -ForegroundColor Green }
 
 if (-not $Release) {
+    # 按目录修改时间选最新，别用 Name 排序（release9 会排在 release11 后面）
     $Release = Get-ChildItem desktop -Directory -Filter 'release*' |
         Where-Object { Test-Path (Join-Path $_.FullName 'win-unpacked\mewcode.exe') } |
-        Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty Name
+    Write-Host "自动选择最新产物：$Release" -ForegroundColor Yellow
 }
 $unpacked = Join-Path $root "desktop\$Release\win-unpacked"
 $exe = Join-Path $unpacked 'mewcode.exe'
@@ -59,13 +61,50 @@ $smoke -split "`n" | Where-Object { $_ -match '^(OK|FAIL):' } | ForEach-Object {
 }
 if ($LASTEXITCODE -ne 0) { Fail 'smoke-backend 退出码非 0' }
 
-Write-Host "== 4/6 单实例：第二次启动应退出" -ForegroundColor Cyan
+Write-Host "== 4/6 单实例 + 首屏：第二次启动应退出，首实例 10s 内 window shown" -ForegroundColor Cyan
 Get-Process mewcode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*mewcode.jar*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 800
+# 首启若没有 provider 配置会停在设置窗，后端不起——用临时项目配置绕开，专测壳逻辑
+$proj = Join-Path $env:TEMP "mewcode-accept-proj-$(Get-Random)"
+New-Item -ItemType Directory -Force (Join-Path $proj '.mewcode') | Out-Null
+Set-Content -Path (Join-Path $proj '.mewcode\config.yaml') -Encoding utf8 -Value @"
+providers:
+  - name: default
+    protocol: openai-compat
+    base_url: 'https://api.deepseek.com/v1'
+    api_key: 'sk-accept-not-real'
+    model: 'deepseek-chat'
+permission_mode: default
+"@
+$env:MEWCODE_PROJECT = $proj
+$env:MEWCODE_SANDBOX = '1'
+$startAt = Get-Date
 $p1 = Start-Process -FilePath $exe -ArgumentList '--no-sandbox' -PassThru
-Start-Sleep -Seconds 6
+Start-Sleep -Seconds 2
+$logCandidates = @(
+    (Join-Path $env:LOCALAPPDATA 'mewcode-desktop\logs\main.log'),
+    (Join-Path $env:TEMP 'mewcode-desktop-data\logs\main.log'),
+    (Join-Path (Split-Path $exe -Parent) 'data\userdata\logs\main.log')
+)
+$shown = $false
+for ($i = 0; $i -lt 20 -and -not $shown; $i++) {
+    foreach ($lg in $logCandidates) {
+        if (-not (Test-Path $lg)) { continue }
+        $tail = Get-Content $lg -Tail 80 -ErrorAction SilentlyContinue
+        if ($tail -match 'window shown' -or $tail -match 'window created') {
+            $line = ($tail | Where-Object { $_ -match 'window (shown|created)' } | Select-Object -Last 1)
+            $ts = [datetime]::Parse(($line -split ' ')[0])
+            if ($ts -ge $startAt.AddSeconds(-2)) { $shown = $true; break }
+        }
+    }
+    if (-not $shown) { Start-Sleep -Milliseconds 500 }
+}
+if ($shown) { Ok '首实例 10s 内出现窗口（main.log window shown）' } else { Fail '首实例 10s 内没有 window shown 日志' }
 if ($p1.HasExited) {
-    Fail "首实例 6s 内退出（code=$($p1.ExitCode)）"
+    Fail "首实例提前退出（code=$($p1.ExitCode)）"
 } else {
     Ok "首实例存活 pid=$($p1.Id)"
     $p2 = Start-Process -FilePath $exe -ArgumentList '--no-sandbox' -PassThru
@@ -79,7 +118,14 @@ if ($p1.HasExited) {
     }
 }
 taskkill /PID $p1.Id /T /F 2>&1 | Out-Null
-Start-Sleep -Milliseconds 700
+Start-Sleep -Milliseconds 1200
+$left = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*mewcode.jar*' } |
+    Select-Object -ExpandProperty ProcessId
+if ($left) { Fail "退出后仍残留 java：$($left -join ',')" } else { Ok '树杀后无 mewcode.jar 残留' }
+Remove-Item Env:MEWCODE_PROJECT -ErrorAction SilentlyContinue
+Remove-Item Env:MEWCODE_SANDBOX -ErrorAction SilentlyContinue
+# 临时项目目录留在 %TEMP%，系统会清理（脚本不跨目录递归删除）
 
 Write-Host "== 5/6 产物结构：runtime / jar / asar" -ForegroundColor Cyan
 $java = Join-Path $unpacked 'resources\runtime\bin\java.exe'
@@ -92,6 +138,7 @@ $asarList = node desktop\node_modules\@electron\asar\bin\asar.js list $asar 2>&1
 foreach ($need in @('dist\main.js', 'dist\setup-preload.js', 'dist\logWindow.js', 'dist\tray.js')) {
     if ($asarList -notmatch [regex]::Escape($need)) { Fail "asar 缺 $need" } else { Ok "asar 含 $need" }
 }
+if ($asarList -match '\.test\.js') { Fail 'asar 里混进了 *.test.js' } else { Ok 'asar 不含测试文件' }
 try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::OpenRead($jar)

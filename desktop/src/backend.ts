@@ -53,8 +53,20 @@ export function newToken(): string {
   return randomBytes(16).toString('hex');
 }
 
-/** 取一个当前空闲的回环端口（listen 0 → 系统分配 → 立即关闭）。 */
-export function pickPort(host = '127.0.0.1'): Promise<number> {
+/** 取一个当前空闲的回环端口（listen 0 → 系统分配 → 立即关闭）；失败重试一次。 */
+export async function pickPort(host = '127.0.0.1'): Promise<number> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await pickPortOnce(host);
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('no free port');
+}
+
+function pickPortOnce(host: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = createServer();
     srv.once('error', reject);

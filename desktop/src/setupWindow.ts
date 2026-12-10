@@ -117,7 +117,8 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
       title: 'mewcode 设置',
       backgroundColor: '#14161a',
       autoHideMenuBar: true,
-      show: false,
+      // 首启唯一 UI：不能依赖 ready-to-show（禁用 GPU 的机器上偶尔不触发），直接显示。
+      show: true,
       webPreferences: {
         preload: opts.preloadPath,
         contextIsolation: true,
@@ -156,7 +157,10 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
       return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
     });
     win.on('closed', () => done(null));
-    win.once('ready-to-show', () => win.show());
+    // ready-to-show 只做兜底，不作为显示的前提
+    win.once('ready-to-show', () => {
+      if (!win.isVisible() && !win.isDestroyed()) win.show();
+    });
     void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html(opts.defaults)));
   });
 }

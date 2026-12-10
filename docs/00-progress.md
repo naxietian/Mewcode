@@ -156,3 +156,13 @@
 - **验收结果**：`checklist-m2.md` 自动全绿、手工 11/11（E6 托盘受限）、阶段 2 判定完成；`tasks-m2.md` 状态改为完成并追加 A4（accept-m2）/A5（单实例修复）。
 
 **下一步**：阶段 3（或先走一次合并收尾：requesting-code-review → verification-before-completion → finishing-a-development-branch）。
+
+## 阶段 2 评审修复（2026-12-10，合并前）
+
+按 `requesting-code-review` 的独立评审（结论「带修复合并」）修完再合：
+
+- **Critical 1 窗口生命周期**：`mainWindow` 关闭后置 null；加 `liveWindow()/showMainWindow()`；第二实例/托盘/崩溃弹窗都走存活窗口，没有就重开（不重复 spawn）；关窗即退出（`window-all-closed` → `shutdown`），`uncaughtException` 先 `taskkill /T` 后端再退。
+- **Critical 2 配置覆盖**：`setup.ts` 改为**合并**——只替换顶层 `providers:` 段，保留 `mcp_servers/hooks/permission_mode/sandbox` 等；先写 `.bak`，临时文件 + rename 原子落盘；补 2 条单测（含 MCP 保留、菜单改 Key 保留旧 Key）。
+- **Important**：WS 在 `onConnect` 校验 Origin（Javalin 升级不走 before 链），OriginPolicy 收紧为仅回环（去掉同 Host 与 `"null"`）；`window.ts` 导航改用 `new URL()` 白名单且外链仅 http(s)；托盘补 `resources/icon.png`（`build/icon.png` 生成并打包）+ 4 项菜单 + `getFileIcon` 兜底；`restartBackend` 加 `expectingExit` 与串行门，主动重启不再弹“后端已停止”；`setupWindow` 直接显示；`accept-m2.ps1` 按 mtime 选最新产物、校验 `window shown`、退出后无 `mewcode.jar` 残留、asar 无测试文件；`pickPort` 失败重试一次；`MEWCODE_ALLOW_MULTI` 仅开发态生效。
+- **验证**：desktop 34 单测 + `tsc` 0 错；`gradlew test --offline` 绿；`release13`（setup 213,680,483B）重建；`accept-m2 -Release release13` 6/6 PASS。
+- **文档**：`transport.md` 的 WS 鉴权/Origin/CSP 描述改成与实现一致；`checklist-m2.md` AC-E6 托盘改为“图标已打包、待用 release13 复验”，AC-E8 明确 `--no-sandbox` 兜底与“不声称 OS 沙箱已验证”。

@@ -20,6 +20,9 @@ extraResources:
   # 前端已打进 jar 的 web/，这里只放 jar，避免重复拷 frontend/dist
   - from: ../build/libs/mewcode.jar
     to: mewcode.jar
+  # 托盘/窗口图标：assets.ts 按 resources/icon.png 找（不打 rcedit 时 exe 里没有图标）
+  - from: build/icon.png
+    to: icon.png
 
 asar: true
 

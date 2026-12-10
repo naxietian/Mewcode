@@ -2,7 +2,7 @@
  * 首次启动设置：把用户填的 API Key 写成 ~/.mewcode/config.yaml。
  * 纯逻辑放这里（可单测），窗口与写盘由 setupWindow / main 调。
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface SetupValues {
@@ -26,18 +26,51 @@ export function yamlString(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-export function buildConfigYaml(values: SetupValues): string {
+/** 只生成 providers 块（不含文件头与其它配置），便于合并进已有 config.yaml。 */
+export function buildProvidersBlock(values: SetupValues): string {
   return [
-    '# 由 mewcode 桌面端首次启动向导生成；改完重启应用生效。',
     'providers:',
     '  - name: default',
     `    protocol: ${values.protocol}`,
     `    base_url: ${yamlString(values.baseUrl.trim())}`,
     `    api_key: ${yamlString(values.apiKey.trim())}`,
     `    model: ${yamlString(values.model.trim())}`,
+  ].join('\n');
+}
+
+export function buildConfigYaml(values: SetupValues): string {
+  return [
+    '# 由 mewcode 桌面端首次启动向导生成；改完重启应用生效。',
+    buildProvidersBlock(values),
     'permission_mode: default',
     '',
   ].join('\n');
+}
+
+/**
+ * 把 providers 块合并进已有 YAML：只替换顶层 `providers:` 段，其它顶层键
+ * （mcp_servers/hooks/sandbox/permission_mode…）原样保留。没有 providers 就插到文件头。
+ */
+export function mergeConfigYaml(existing: string | null, providersBlock: string): string {
+  if (!existing || !existing.trim()) {
+    return `# 由 mewcode 桌面端设置向导生成；改完重启应用生效。\n${providersBlock}\n`;
+  }
+  const lines = existing.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^providers:\s*(#.*)?$/.test(l));
+  if (start < 0) {
+    return `${providersBlock}\n${existing}`;
+  }
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    // 下一个列 0 的顶层键（`key:`，不是列表项/注释/空行）标志着 providers 段结束
+    if (/^[A-Za-z_][\w-]*\s*:/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  const before = lines.slice(0, start);
+  const after = lines.slice(end);
+  return [...before, providersBlock, ...after].join('\n');
 }
 
 /** 用户级配置路径；后端 ConfigLoader 会读 ~/.mewcode/config.yaml。 */
@@ -68,10 +101,14 @@ export function validateSetup(values: SetupValues): string | null {
   if (!/^https?:\/\//i.test(values.baseUrl.trim())) return 'Base URL 必须是 http(s) 地址';
   if (!values.model.trim()) return '模型名不能为空';
   if (!values.workspace.trim()) return '工作目录不能为空';
+  if (values.workspace.trim().startsWith('~')) return '工作目录要写完整路径（不要用 ~）';
   return null;
 }
 
-/** 写用户级配置；返回写入的路径。 */
+/**
+ * 写用户级配置：合并而非覆盖（保护已有 mcp_servers/hooks/permission_mode），
+ * 先备份 .bak，再原子写（临时文件 + rename），避免写一半断电留下坏配置。
+ */
 export function writeUserConfig(home: string, values: SetupValues): string {
   const path = userConfigPath(home);
   mkdirSync(join(home, '.mewcode'), { recursive: true });
@@ -80,7 +117,18 @@ export function writeUserConfig(home: string, values: SetupValues): string {
     const old = readProviderConfig(home);
     if (old?.apiKey) apiKey = old.apiKey;
   }
-  writeFileSync(path, buildConfigYaml({ ...values, apiKey }), 'utf8');
+  const existing = existsSync(path) ? readFileSync(path, 'utf8') : null;
+  const merged = mergeConfigYaml(existing, buildProvidersBlock({ ...values, apiKey }));
+  if (existing !== null) {
+    try {
+      copyFileSync(path, `${path}.bak`);
+    } catch {
+      /* 备份失败不阻断保存 */
+    }
+  }
+  const tmp = `${path}.tmp-${process.pid}`;
+  writeFileSync(tmp, merged, 'utf8');
+  renameSync(tmp, path);
   return path;
 }
 /** 掩码显示：保留头 6 位和尾 4 位，中间打码（如 sk-ws-****fKOs）。 */
@@ -114,4 +162,3 @@ export function readProviderConfig(dir: string): Partial<SetupValues> | null {
     return null;
   }
 }
-

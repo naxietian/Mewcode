@@ -322,8 +322,14 @@ public class RemoteServer {
                     ctx.json(Map.of("ok", true));
                 })
                 .ws("/ws", ws -> {
-                    // 浏览器 WebSocket 不能带 Authorization 头：令牌走 query（仅回环监听）
+                    // 浏览器 WebSocket 不能带 Authorization 头：令牌走 query（仅回环监听）。
+                    // WS 升级不会走上面的 before 链（Javalin 只跑 WEBSOCKET_BEFORE_UPGRADE），
+                    // 所以 Origin 必须在这里自己查一遍（transport.md §3 的 WS 行）。
                     ws.onConnect(ctx -> {
+                        if (!OriginPolicy.isAllowed(ctx.header("Origin"))) {
+                            ctx.closeSession(1008, "forbidden origin");
+                            return;
+                        }
                         if (!serverToken.matches(ctx.queryParam("token"))) {
                             ctx.closeSession(1008, "unauthorized");
                         }

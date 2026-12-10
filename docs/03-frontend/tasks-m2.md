@@ -31,7 +31,8 @@
 | A2 | MCP 连接不阻塞端口绑定（AC-E1 5s） | `src/main/java/com/mewcode/remote/RemoteServer.java` | 实测 `/healthz` 1374ms | ☑ |
 | A3 | 安装包/便携包重建 | `desktop/release11/` | `electron-builder --win nsis` 成功 | ☑（setup 213.7MB / portable zip 259.9MB；本机双击安装仍受 TEMP 限制） |
 | A4 | 阶段 2 自动验收脚本 | `scripts/accept-m2.ps1`、`desktop/scripts/smoke-backend.js` | `pwsh -File scripts/accept-m2.ps1 -Release release11` | ☑ PASS（6 步） |
-| A5 | 单实例修复（AC-E8 反馈） | `desktop/src/main.ts` | 第二实例 12s 内退出 | ☑ |
+'| A5 | 单实例修复（AC-E8 反馈） | `desktop/src/main.ts` | 第二实例 12s 内退出 | ☑ |
+| A6 | code-review 修复（2 Critical + 7 Important） | `main.ts`、`setup.ts`、`window.ts`、`tray.ts`、`nav.ts`、`setupWindow.ts`、`RemoteServer`、`accept-m2.ps1` | 34 单测 + 后端绿 + `accept-m2` release13 PASS | ☑（窗口生命周期/配置合并/WS Origin/托盘图标/导航白名单/重启静默/首启显示） |'
 
 ## 每任务固定动作
 

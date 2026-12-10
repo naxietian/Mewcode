@@ -2,6 +2,7 @@ import { BrowserWindow, screen, shell } from 'electron';
 import { join } from 'node:path';
 import { appIconPath } from './assets';
 import type { WindowState } from './config';
+import { isInternalUrl, isSafeExternalUrl } from './nav';
 
 export interface WindowDeps {
   preloadPath: string;
@@ -39,14 +40,14 @@ export function createWindow(url: string, state: WindowState, deps: WindowDeps):
   });
 
   win.webContents.setWindowOpenHandler(({ url: target }) => {
-    deps.onExternal(target);
+    if (isSafeExternalUrl(target)) deps.onExternal(target);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, target) => {
-    // 只允许留在本机后端页面；其他地址交给系统浏览器
-    if (!target.startsWith('http://127.0.0.1:')) {
+    // 只允许留在本机后端页面（URL 解析后比对 host，前缀匹配会被 127.0.0.1.evil.com 绕过）
+    if (!isInternalUrl(target)) {
       event.preventDefault();
-      deps.onExternal(target);
+      if (isSafeExternalUrl(target)) deps.onExternal(target);
     }
   });
 
