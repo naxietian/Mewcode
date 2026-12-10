@@ -27,13 +27,16 @@
 - **首次运行**：无 `lastProject` 时弹目录选择框，选含 `.mewcode/config.yaml` 的项目（例如 `D:\develop\mewcode-java`）；也可用 `MEWCODE_PROJECT` 环境变量。
 - 打包必须带的环境（否则失败）：`TEMP/TMP` 指到存在的目录；`ELECTRON_MIRROR`/`ELECTRON_BUILDER_BINARIES_MIRROR` 指 npmmirror；`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE` 指 `desktop\.cache\`；`win.signAndEditExecutable: false`（跳过无签名 rcedit）。
 - **手工待验**（本会话 shell 起不了交互式 GUI、安装向导不能静默装）：Task 8/9/11/12 的窗口行为、Task 14 安装/卸载向导、Task 16 AC-E1–E10。自动已验：Task 13（`7za l` 安装包含 java.exe/jar/asar）、Task 15（Origin 403/放行）、窗口加载。
-- 下一步：用户双击 `desktop\release3\mewcode-0.1.0-setup.exe` 走向导（或直接跑 `win-unpacked\mewcode.exe --no-sandbox`），按 `checklist-m2.md` 验收；通过后勾 tasks-m2 剩余项并收尾。
+- 安装包在本机会报 `NSIS Error: Error writing temporary file`：NSIS 先把自己解压到 `%TEMP%`，而本机 `%TEMP%` 不可写。绕法：双击 `desktop\release3\安装-双击这个.cmd`（把 `TEMP/TMP` 指到 `release3\.nsis-tmp` 再启动 setup），已实测能看到安装向导。
+- 免安装兜底：`desktop\release3\mewcode-0.1.0-portable.zip`（解压后双击 `启动-mewcode.cmd`，自动带 `--no-sandbox`，首启弹目录选择）。
+- 安装路径不要选不存在的自定义目录（实测 `D:\mewcode测试安装地址` 报 `不能打开要写入的文件: ...Uninstall mewcode.exe`）；用默认 `%LOCALAPPDATA%\Programs\mewcode` 最稳。
+- 下一步：用户装好/解压便携版后按 `checklist-m2.md` 走 AC-E1–E10；哪条挂按编号修。
 
 阶段 1 已完成（见下方历史）。
 
 - 分支 `feat/m2-electron`（从 `feat/m1-web` 切出，最新提交 `de15e9be`），阶段 2 文档已批准。
 - **已知环境限制（必须遵守，用户 2026-12-09 明确要求写进文档）**：
-  1. `C:\Users\Lenovo\AppData\Roaming\mewcode-desktop` 的所有者是 `BUILTIN\Administrators`，ACL 授权表里 `CodexSandboxUsers` 只有 `(RX)`；普通权限进程在这个目录创建 Chromium 单实例锁文件失败（`Lock file can not be created! Error code: 5`），窗口起不来。**管理员运行 `desktop\start-dev.cmd` 可绕过**。
+  1. `C:\Users\Lenovo\AppData\Roaming\mewcode-desktop` 的所有者是 `BUILTIN\Administrators`，ACL 授权表里 `CodexSandboxUsers` 只有 `(RX)`；普通权限进程在这个目录创建 Chromium 单实例锁文件失败（`Lock file can not be created! Error code: 5`），窗口起不来。**已由 userData 重定向解决（见下条），无需管理员**。
   2. 因此用户数据目录不再用 Roaming：`pickUserDataRoot()` 先探测 `%LOCALAPPDATA%\mewcode-desktop` 可写性，不可写退 `%TEMP%\mewcode-desktop-data`（`de9f33c7`）；日志写到 `userData\logs`，另在 `%TEMP%\mewcode-desktop-boot.log` 双写启动记录。**2026-12-10 普通权限实测通过**：打包版窗口创建 + 页面加载成功（`--no-sandbox` + `MEWCODE_PROJECT`），**不再需要管理员运行**。
   3. 主进程健康检查不能改用全局 `fetch`：本机系统代理会把 `127.0.0.1` 转发走 → 用 `node:http` + `app.commandLine.appendSwitch('no-proxy-server')`（`510bc0cd`）。
   4. 反复试错会留下后端 `java.exe` 孤儿进程并争抢会话库，拖慢冷启动；启动前清理或退出时确保回收。
