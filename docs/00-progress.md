@@ -181,3 +181,10 @@
 - 根因：崩溃发生在 JS 执行前，`main.ts` 的 relaunch 兜底救不了；`win-unpacked` 目录里没有快捷方式，双击就是裸 exe。
 - 修复：`electron-builder.yml` 增加 `extraFiles: scripts/launch-unpacked.cmd → 启动-mewcode.cmd`，`release14` 的 `win-unpacked` 根目录已有该脚本；安装包快捷方式本来就带 `--no-sandbox`。
 - 结论：解包目录请用 `启动-mewcode.cmd`（或命令行 `mewcode.exe --no-sandbox`）；安装版用桌面/开始菜单快捷方式。
+
+### 2026-12-10 首启填完 Key 后无主窗口（用户反馈，release14）
+
+- 现象：设置窗里输完 API Key 保存后，应用退出/没有主窗口出现。
+- 根因：`showSetupWindow` 在 `win.close()` 之前就 `resolve`，主流程随即 `liveWindow()` 拿到正在关闭的设置窗并 `loadURL` 进它；设置窗关闭触发 `window-all-closed` → `shutdown()`（此时主窗口尚未创建），应用被退掉。
+- 修复：`setupWindow.ts` 改为监听 `closed` 事件后再 resolve（保证返回时设置窗已销毁）；`main.ts` 增加 `mainWindowReady`，`window-all-closed` 只在主窗口建好后退出；首启流程补 `setup required / setup result / starting backend` 日志。
+- 产物：`desktop/release15/`（desktop 34 单测 + tsc 绿，setup 213,681,014B）。

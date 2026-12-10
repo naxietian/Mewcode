@@ -54,6 +54,8 @@ let tray: Electron.Tray | null = null;
 const BUILD_STAMP = '2026-12-10 17:05 exeico+aumid';
 
 let quitting = false;
+/** 主窗口是否已建出来：首启设置窗关闭时 window-all-closed 不能把应用退掉。 */
+let mainWindowReady = false;
 /** 主动停后端（重启/切换项目/改 Key）时置 true，避免把"预期退出"当成崩溃弹窗。 */
 let expectingExit = false;
 /** 重启串行化：连点两次重启时第二次等第一次完成，避免第一个等待被杀的子进程。 */
@@ -437,6 +439,7 @@ async function startBackend(): Promise<void> {
     const existing = liveWindow();
     if (existing) {
       await existing.loadURL(url);
+      mainWindowReady = true;
       return;
     }
     const win = createWindow(url, config.window, {
@@ -445,6 +448,7 @@ async function startBackend(): Promise<void> {
       onExternal: (target) => void shell.openExternal(target),
     });
     mainWindow = win;
+    mainWindowReady = true;
     win.on('closed', () => {
       if (mainWindow === win) mainWindow = null;
       logLine('main', 'window closed');
@@ -557,13 +561,16 @@ app.whenReady().then(async () => {
     MenuSet();
     // 首启（开发态仓库里有配置，不会触发）：先让用户填 Key，再起后端。
     if (!hasAnyProviderConfig()) {
+      logLine('main', 'setup required');
       const ok = await runSetup();
+      logLine('main', `setup result=${ok ? 'saved' : 'cancelled'}`);
       if (!ok) {
         quitting = true;
         app.quit();
         return;
       }
     }
+    logLine('main', 'starting backend');
     await startBackend();
 
     if (!tray) {
@@ -643,8 +650,8 @@ app.on('before-quit', (event) => {
 });
 
 app.on('window-all-closed', () => {
-  // 关闭窗口即退出应用（plan-m2 §1 的决定）：先回收后端，避免留下占会话库的 java.exe。
-  if (!quitting) void shutdown();
+  // 关闭主窗口即退出；但首启设置窗关闭时主窗口还没建，不能在这里退出（否则填完 Key 就"没有弹窗"了）。
+  if (!quitting && mainWindowReady) void shutdown();
 });
 
 

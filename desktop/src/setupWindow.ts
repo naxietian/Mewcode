@@ -127,14 +127,18 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
       },
     });
     let settled = false;
-    const done = (value: SetupValues | null): void => {
-      if (settled) return;
-      settled = true;
+    let result: SetupValues | null = null;
+    const cleanup = (): void => {
       ipcMain.removeHandler('setup:save');
       ipcMain.removeHandler('setup:pick-dir');
       ipcMain.removeListener('setup:cancel', onCancel);
+    };
+    const done = (value: SetupValues | null): void => {
+      if (settled) return;
+      settled = true;
+      result = value;
+      cleanup();
       if (!win.isDestroyed()) win.close();
-      resolve(value);
     };
     const onCancel = (): void => done(null);
     ipcMain.handle('setup:save', async (_e, values: SetupValues) => {
@@ -156,7 +160,11 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
       });
       return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
     });
-    win.on('closed', () => done(null));
+    // 等窗口真正 closed 再返回：主流程随后调用 liveWindow() 时，不能拿到这个正在关闭的设置窗。
+    win.on('closed', () => {
+      cleanup();
+      resolve(settled ? result : null);
+    });
     // ready-to-show 只做兜底，不作为显示的前提
     win.once('ready-to-show', () => {
       if (!win.isVisible() && !win.isDestroyed()) win.show();
