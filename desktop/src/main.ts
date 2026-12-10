@@ -477,7 +477,22 @@ async function startBackend(): Promise<void> {
         else app.quit();
       });
     } else {
+      // 这里没有可弹窗的主窗口（首启设置刚结束、或用户已关窗）。不能只弹个错误框就留在后台：
+      // 那样进程会占着单实例锁且没有退出路径，下次双击直接被"已经有一个实例"挡掉。
+      // 先停掉启动失败的后端（避免 java 孤儿），再提示一次并退出。
+      const failed = backend.child;
+      backend.child = null;
+      expectingExit = true;
+      try {
+        await stopBackend(failed ?? {});
+      } catch {
+        /* 停不掉也继续退出，uncaught 路径还有 taskkill 兜底 */
+      } finally {
+        expectingExit = false;
+      }
       dialog.showErrorBox('后端启动失败', message);
+      quitting = true;
+      app.exit(1);
     }
   } finally {
     backend.starting = false;

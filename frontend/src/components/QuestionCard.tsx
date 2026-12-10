@@ -56,7 +56,7 @@ export function QuestionCard(props: {
             提交
           </Button>
           {props.settled && (
-            <Text size="xs" c="teal.4">
+            <Text size="xs" style={{ color: 'light-dark(var(--mantine-color-teal-8), var(--mantine-color-teal-4))' }}>
               已提交
             </Text>
           )}

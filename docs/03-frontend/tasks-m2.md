@@ -55,7 +55,7 @@
 - 本机 DSH 会话带 `ELECTRON_RUN_AS_NODE=1`，会让 `npx electron .` 以 Node 模式运行（`app` undefined）。正常终端没有这个变量；若遇到，先 `Remove-Item Env:ELECTRON_RUN_AS_NODE`。
 - 本会话的沙箱 shell 起不了 GUI（Electron 进程立即退出且无输出）；Task 7+ 的窗口/托盘/单实例需用户在正常桌面会话手工验，纯逻辑继续走 vitest。
 - 图例：☑ = 自动验证通过；◐ = 代码完成、自动部分通过，含手工/窗口项待用户复核；☐ = 未开始。
-- `electron-builder.yml` 的 `win.signAndEditExecutable: false`：本机无签名证书时 rcedit/签名步骤会失败在 winCodeSign 解压；关掉后 exe 用默认 Electron 图标，正式发版在 CI 开启。
+- `electron-builder.yml` 的 `win.signAndEditExecutable: false`：本机 electron-builder 自带 rcedit 步骤会失败在 winCodeSign 解压（含符号链接）；关掉后由 `afterPack: scripts/afterPack.js` 用缓存 rcedit 补 exe 图标/版本，缓存缺失则跳过。
 - NSIS 构建时需把 `TEMP/TMP` 指到已存在的目录（`desktop\.cache\tmp`），否则 makensis 报 `!tempfile: Unable to create temporary file!`。
 - 安装包分两种：交付用 assisted（`oneClick:false`，向导可选目录）；一键版需 `allowToChangeInstallationDirectory=false`。本会话静默装（`/S`）均 exit 2（疑似 Smart App Control/ACL 拦未签名包），**只能手工点向导验证**。
 - 下载类必须镜像：`ELECTRON_MIRROR`、`ELECTRON_BUILDER_BINARIES_MIRROR` 指 npmmirror；缓存目录用 `desktop\.cache\`（默认缓存目录的 ACL 写不了）。
@@ -65,7 +65,7 @@
 - 打包必须额外设 `ELECTRON_BUILDER_CACHE=desktop\.cache\electron-builder`：默认 `%LOCALAPPDATA%\electron-builder` 在本机 `mkdir` 被 ACL 拒（`Access is denied`）。
 - 安装向导 `runAfterFinish: false`：避免安装完自动拉起无参数 exe（会崩）。
 - 用户数据目录做写探测：`%LOCALAPPDATA%\mewcode-desktop` 不可写时退到 `%TEMP%\mewcode-desktop-data`；日志改写到 `userData\logs`（TEMP 在沙箱环境里也会被占）。
-- 托盘/窗口图标是 `tray.ts` 里的内联 16×16 PNG（不依赖外部文件）；exe 图标因 `signAndEditExecutable:false` 是 Electron 默认图标，正式发版在 CI 开签名+rcedit 后替换。
+- 托盘/窗口图标来自入库的 `desktop/assets/icon.png`（打包到 `resources/icon.png`），exe 图标由 `assets/icon.ico` 经 `afterPack` 写入；不再依赖内联 16×16 PNG。
 - 安装目录页支持换盘（`allowToChangeInstallationDirectory: true`）；**目标目录建议先在资源管理器建好再选**（实测对不存在的自定义目录，NSIS 写 `Uninstall mewcode.exe` 会报"不能打开要写入的文件"）；路径尽量用 ASCII。
 - `installer.nsh` 用 `customHeader` 打开 `ShowInstDetails show`，安装页会显示安装目录/快捷方式明细（electron-builder 默认 `nevershow`）。
 

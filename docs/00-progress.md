@@ -153,7 +153,7 @@
 - **产物 `desktop/release11/`**：`win-unpacked`（runtime 60.9MB + `mewcode.jar` 84,577,730B + `app.asar` 58,642B）、`mewcode-0.1.0-setup.exe` 213,674,396B、`mewcode-0.1.0-portable.zip` 259,941,179B。asar 已排除 `*.test.js`；`electron-builder.yml` 的 `files` 改为 `dist/**/*.js` + 排除测试。
 - **打包命令（干净可复现）**：`desktop` 下设 `ELECTRON_MIRROR`/`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE`/`TEMP=TMP=desktop\.cache\tmp`/`CSC_IDENTITY_AUTO_DISCOVERY=false`，然后 `npx electron-builder --win nsis --config.directories.output=release11`；便携包用 `tar -a -c -f release11\mewcode-0.1.0-portable.zip -C release11\win-unpacked .`（先放入 `启动-mewcode.cmd`）。输出目录被占用会报 `app-builder.exe ... ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`，换新目录即可。
 - **托盘**：仍按环境限制记录（对象创建成功、系统不显示），checklist AC-E6 已写口径。
-- **验收结果**：`checklist-m2.md` 已按 `release17` 回填：自动 6 项全绿（desktop 34、前端 34、accept-m2 PASS）、手工 11/11（E6 托盘按环境限制）；`tasks-m2.md` 状态改为完成并追加 A4（accept-m2）/A5（单实例修复）。
+- **验收结果**：`checklist-m2.md` 已按 `release17` 回填：自动 6 项全绿（desktop 35、前端 80、accept-m2 PASS）、手工 11/11（E6 托盘按环境限制）；`tasks-m2.md` 状态改为完成并追加 A4（accept-m2）/A5（单实例修复）。
 
 **下一步**：阶段 3（或先走一次合并收尾：requesting-code-review → verification-before-completion → finishing-a-development-branch）。
 
@@ -179,7 +179,7 @@
 
 - 现象：`release13\win-unpacked\mewcode.exe` 双击无反应。实测 exit code `0x80000003`（Chromium 沙箱崩溃，扫描/虚拟化环境常见），带 `--no-sandbox` 则正常。
 - 根因：崩溃发生在 JS 执行前，`main.ts` 的 relaunch 兜底救不了；`win-unpacked` 目录里没有快捷方式，双击就是裸 exe。
-- 修复：`electron-builder.yml` 增加 `extraFiles: scripts/launch-unpacked.cmd → 启动-mewcode.cmd`，`release14` 的 `win-unpacked` 根目录已有该脚本；安装包快捷方式本来就带 `--no-sandbox`。
+- 修复：`electron-builder.yml` 增加 `extraFiles: scripts/双击这里启动-mewcode.cmd → 启动-mewcode.cmd`（输出名不带"双击这里"），`release14` 的 `win-unpacked` 根目录已有该脚本；安装包快捷方式本来就带 `--no-sandbox`。
 - 结论：解包目录请用 `启动-mewcode.cmd`（或命令行 `mewcode.exe --no-sandbox`）；安装版用桌面/开始菜单快捷方式。
 
 ### 2026-12-10 首启填完 Key 后无主窗口（用户反馈，release14）
@@ -192,7 +192,7 @@
 ### 2026-12-10 首启填 Key 后无窗口（已确认修复）
 
 - 用户填完 Key 后实际已成功：日志 `setup required` → `setup result=saved` → `starting backend` → `page loaded`，`data\.mewcode\config.yaml` 已写，SSE 已连上。此前"没反应"的那次是双击了 `mewcode.exe`（沙箱崩溃且日志还没写，所以无痕迹）。
-- 防呆：`win-unpacked` 里加了 `双击这里启动-mewcode.cmd` 和 `mewcode.lnk`（带 `--no-sandbox`）；electron-builder 的 `extraFiles` 同步改名。
+- 防呆：`win-unpacked` 里输出 `启动-mewcode.cmd`（源文件 `scripts/双击这里启动-mewcode.cmd`），带 `--no-sandbox`；`mewcode.lnk` 是 release15 的手工产物，后续版本不再生成。
 
 ### 观察项（记入阶段 3 再决定，2026-12-10 用户拍板）
 
@@ -205,15 +205,27 @@
 2. 图标黑边：`build/icon.png` 是不透明黑底 → 已重绘为透明底蓝圆 + 白色 M；新增 `build/icon.ico`（16/24/32/48/64/128/256，PNG 压缩项）。
 3. 安装明细为空：`SetDetailsPrint` 原来放在 `customHeader`（全局作用域，NSIS 报 `not valid outside Section or Function`）→ 移到 `preInit`（.onInit 内），并在 `customInstall` 打印目录/快捷方式。
 4. 快捷方式图标是 Electron 默认：`CreateShortCut` 增加 `IconFile "$INSTDIR\resources\icon.ico"`，`extraResources` 同时带 `icon.ico`；`win.icon: build/icon.ico`。
-5. exe 图标/版本：`signAndEditExecutable:false` 时 electron-builder 不做 rcedit，已改为**先 `--win dir` 打包，再用缓存里的 `rcedit-x64.exe` 手工写 icon/FileDescription/ProductName/FileVersion，最后 `--prepackaged` 构建 NSIS**；实测 exe VersionInfo 变为 `mewcode / mewcode / 0.1.0`。rcedit 来自 `desktop\.cache\electron-builder\winCodeSign\<hash>\rcedit-x64.exe`（该目录 7z 解压需排除 `darwin`，否则符号链接报错）。
+5. exe 图标/版本：`signAndEditExecutable:false` 时 electron-builder 不做 rcedit。现已脚本化：`electron-builder.yml` 增加 `afterPack: scripts/afterPack.js`，用 `desktop\.cache\builder\winCodeSign\<hash>\rcedit-x64.exe` 自动写 icon/FileDescription/ProductName/FileVersion（缓存缺失则跳过并打印提示）；图标源改为入库的 `desktop/assets/icon.ico|png`。此前手工 `--win dir` → rcedit → `--prepackaged` 的步骤保留在 `release16` 记录里，仅作历史。实测 exe VersionInfo 为 `mewcode / mewcode / 0.1.0`。
 - 产物：`desktop/release16/mewcode-0.1.0-setup.exe`（213,693,652B）。
 6. 主题：顶部原生菜单栏与深色界面不一致；用户要求"跟随系统 + 可自选黑白"。待实现（`nativeTheme.themeSource` + 前端 Mantine colorScheme + 视图菜单）。
 
 ### 2026-12-10 外观菜单与安装页结论
 
-- 主题：`desktop/src/config.ts` 增 `themeSource`（system/light/dark，默认 system）；`main.ts` 启动时 `nativeTheme.themeSource = config.themeSource`，视图 → 外观 → 跟随系统/浅色/深色 三选一，切换即写配置并重建菜单；前端 `App.tsx` 改为 Mantine `defaultColorScheme="auto"`（`?theme=light|dark` 可强制），由 `prefers-color-scheme` 驱动，浏览器模式同样生效。前端 34 项、桌面 34 项测试绿。
+- 主题：`desktop/src/config.ts` 增 `themeSource`（system/light/dark，默认 system）；`main.ts` 启动时 `nativeTheme.themeSource = config.themeSource`，视图 → 外观 → 跟随系统/浅色/深色 三选一，切换即写配置并重建菜单；前端 `App.tsx` 改为 Mantine `defaultColorScheme="auto"`（`?theme=light|dark` 可强制），由 `prefers-color-scheme` 驱动，浏览器模式同样生效。该次测试：前端 79 项、桌面 34 项绿（2026-12-10 复跑为前端 80、桌面 35）。
 - 自绘目录页：electron-builder 的 `customPageAfterChangeDir` 钩子在本版本**不可用**——生成的脚本里 `!include installer.nsh` 排在 `assistedInstaller.nsh` 之后，钩子做 `!ifmacrodef` 时宏还没定义（加 `!warning` 探针确认从未展开），且宏在 `customHeader` 里展开只能插到 finish 页之后。结论：要么改 `node_modules` 模板（打包脚本打补丁，脆弱），要么保持现状。**现状**：目录页仍显示用户选的父目录，实际安装目录 = 父目录\mewcode，安装明细页会打印 `安装目录: …`。
 - `release17` 产物：`mewcode-0.1.0-setup.exe` 213,694,022B（带主题切换 + 新图标）。
+
+### 2026-12-10 第二轮评审修复（fork 增量）与 release19
+
+评审对象 `5ea57e0b..6c10a40e`（fork 新增的主题/图标/首启竞态），结论「修完再关账」。本轮改动：
+
+- **Critical 启动失败空壳**：`startBackend` 失败且没有存活主窗口时（首启设置刚结束/窗口已关），原来只 `showErrorBox` 然后留在后台占单实例锁。现改为：先 `stopBackend` 回收失败子进程，提示一次后 `app.exit(1)`（`desktop/src/main.ts:479-497`）。
+- **浅色主题可读性**：`Markdown` 代码块底色改 `light-dark(gray-1, dark-8)` + 默认边框；用户气泡文字 `c="white"`；错误/重试/已提交/ErrorBoundary 颜色改 `light-dark(...)`；思考块左边线改 `--mantine-color-default-border`。覆盖桌面浅色与浏览器浅色两种场景。
+- **图标入库**：图标移到 `desktop/assets/icon.png|ico`（`.gitignore` 删除失效的 `!desktop/build/icon.png` 取反），`electron-builder.yml`/`assets.ts` 指向新路径；新增 `afterPack: scripts/afterPack.js`，用缓存 rcedit 自动写 exe 图标/版本，**打包链路可复现**（`release18` 实测 VersionInfo `mewcode/mewcode/0.1.0`，不再依赖手工步骤）。
+- **验收记录纠错**：前端实际 **80** 项（此前误记 34）、桌面 **35** 项；AC-E8 补上「主进程 `app.relaunch` 兜底 + `MEWCODE_SANDBOX=1` 关闭」的真实机制；安装器文档名改为 `启动-mewcode.cmd`；`installer.nsh` 删除无效的 `preInit`，保留 `customHeader` 的 `ShowInstDetails show`。
+- **补测**：`config.test.ts` 增 `themeSource` 非法值回退；`theme.test.ts` 增 `resolveColorScheme` 边界。当前 desktop 35、前端 80、`tsc` 0 错。
+- **产物 `release19`**：`mewcode-0.1.0-setup.exe` 213,694,081B（含修复后的前端 jar 84,577,601B）；`accept-m2 -Release release19` PASS 6/6；`release18\win-unpacked` 用于 afterPack 链路验证，可删。
+- 说明：`release19\win-unpacked\data` 若在人工启动后出现，属运行时用户数据，不是安装包内容；打 NSIS 前应清掉。
 
 ### 2026-12-10 他机安装：首次点下一步未响应，重试正常；明细仍为空
 

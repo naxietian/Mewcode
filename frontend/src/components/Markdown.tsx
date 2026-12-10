@@ -11,7 +11,9 @@ export function Markdown({ text }: { text: string }) {
         pre: (props) => (
           <pre
             style={{
-              background: 'var(--mantine-color-dark-8)',
+              // 跟随浅/深色：浅色用 gray-1 底 + 默认边框，深色用 dark-8 底（light-dark 由 Mantine 的 color-scheme 驱动）
+              background: 'light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-8))',
+              border: '1px solid var(--mantine-color-default-border)',
               padding: 8,
               borderRadius: 6,
               overflowX: 'auto',

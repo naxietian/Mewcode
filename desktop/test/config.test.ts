@@ -25,6 +25,12 @@ describe('config（壳配置）', () => {
     expect(cfg.lastProject).toBe('D:\\a');
   });
 
+  it('themeSource 非法值回退 system，合法值保留', () => {
+    expect(mergeConfig({ themeSource: 'light' }).themeSource).toBe('light');
+    expect(mergeConfig({ themeSource: 'dark' }).themeSource).toBe('dark');
+    expect(mergeConfig({ themeSource: 'garbage' }).themeSource).toBe('system');
+  });
+
   it('窗口坐标非法时回退为 undefined', () => {
     const cfg = mergeConfig({ window: { width: 1280, height: 800, x: Number.NaN, y: 'x', maximized: true } });
     expect(cfg.window.x).toBeUndefined();

@@ -25,7 +25,6 @@ frontend/dist/
 desktop/node_modules/
 desktop/dist/
 desktop/build/
-!desktop/build/icon.png
 desktop/release/
 desktop/release3/
 desktop/release4/

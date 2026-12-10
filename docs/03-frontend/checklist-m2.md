@@ -2,7 +2,7 @@
 
 > 对应 `plan-m2-electron.md` AC-E1–E11。自动项落到 `desktop` 单测、`accept-m1.ps1`、`accept-m2.ps1`；手工项由用户逐条操作，结果记录在下方。
 > 阶段 1 的四条口径（刷新不丢、断网 5 秒恢复、审批断线可批、1000 条滚动）在壳里**回归一遍**，不新造指标。
-> **2026-12-10 结论：`accept-m2.ps1 -Release release17` PASS；手工 11/11 通过（AC-E6 托盘按本机环境限制记录）。**
+> **2026-12-10 结论：`accept-m2.ps1 -Release release19` PASS；手工 11/11 通过（AC-E6 托盘按本机环境限制记录）。**
 
 ## 开发人员怎么验（照着执行）
 
@@ -65,12 +65,12 @@ npm run dev
 
 | # | 检查 | 命令 | 结果 |
 |---|---|---|---|
-| 1 | 主进程纯函数单测 | `npm --prefix desktop test` | ✅ 34 passed |
+| 1 | 主进程纯函数单测 | `npm --prefix desktop test` | ✅ 35 passed |
 | 2 | 后端全量回归 | `gradlew test --offline` | ✅ BUILD SUCCESSFUL |
-| 3 | 前端全量回归 | `cd frontend; npx vitest run; npx tsc --noEmit` | ✅ 34 passed / 0 错 |
-| 4 | 打包产物含 runtime + jar + web | 检查 `desktop/release17/win-unpacked/resources/{runtime,mewcode.jar}` | ✅ java.exe 54,952B、jar 84,577,508B、asar 68,034B、jar 内 `web/index.html` |
+| 3 | 前端全量回归 | `cd frontend; npx vitest run; npx tsc --noEmit` | ✅ 80 passed / 0 错 |
+| 4 | 打包产物含 runtime + jar + web | 检查 `desktop/release19/win-unpacked/resources/{runtime,mewcode.jar}` | ✅ java.exe 54,952B、jar 84,577,601B、asar 68,034B、jar 内 `web/index.html` |
 | 5 | 回环/鉴权/Origin/CSP | `accept-m1.ps1` 步骤 5 + Origin 用例 | ✅ |
-| 6 | 壳自动验收 | `pwsh -File scripts/accept-m2.ps1 -Release release17` | ✅ ACCEPT-M2: PASS（6/6） |
+| 6 | 壳自动验收 | `pwsh -File scripts/accept-m2.ps1 -Release release19` | ✅ ACCEPT-M2: PASS（6/6） |
 
 ## 手工部分
 
@@ -110,7 +110,7 @@ npm run dev
 
 - `window.require` / `process` 均为 `undefined`；`contextIsolation:true`、`sandbox:true`、`nodeIntegration:false`。
 - 非回环 `Origin` 对 HTTP 与 WS 均拒绝（WS 在 `onConnect` 校验，1008）；CSP 响应头存在；后端只绑 `127.0.0.1`。
-- 说明：本机 Chromium 沙箱起不来（`0x80000003`），打包版快捷方式带 `--no-sandbox`；因此本 AC 只声称「渲染进程隔离 + 回环 Origin + 令牌」，**不声称 OS 进程沙箱已验证**。正式发版应在能跑沙箱的机器/CI 上复验。
+- 说明：本机 Chromium 沙箱起不来（`0x80000003`），打包版有两个入口兜底：① 安装包快捷方式带 `--no-sandbox`；② **主进程兜底**——任何未带该参数的启动会 `app.relaunch()` 补参数后退出（`desktop/src/main.ts:141-147`），设 `MEWCODE_SANDBOX=1` 可关闭兜底。因此本 AC 只声称「渲染进程隔离 + 回环 Origin + 令牌」，**不声称 OS 进程沙箱已验证**；正式发版应在能跑沙箱的机器/CI 上复验，并在阶段 3 外层启动器 ADR 里替换掉这个兜底。
 
 ### AC-E9 未知事件不崩 — ✅ 通过
 
@@ -139,6 +139,6 @@ npm run dev
 
 ## 结论
 
-- 自动项：✅ 全绿（桌面 34、后端全量、前端 34、accept-m1、accept-m2 PASS）
+- 自动项：✅ 全绿（桌面 35、后端全量、前端 80、accept-m1、accept-m2 PASS）
 - 手工项：通过 11 / 11（AC-E6 托盘按环境限制记录）
-- 阶段 2 判定：✅ 完成（2026-12-10，release17）
+- 阶段 2 判定：✅ 完成（2026-12-10，release19；评审修复后重打）

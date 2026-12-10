@@ -56,7 +56,7 @@ function BlockView(props: {
       return (
         <Box style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Paper bg="var(--mantine-color-mew-9)" p="xs" radius="md" maw="80%">
-            <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+            <Text size="sm" c="white" style={{ whiteSpace: 'pre-wrap' }}>
               {block.text}
             </Text>
           </Paper>
@@ -92,7 +92,7 @@ function BlockView(props: {
     case 'error':
       return (
         <Paper withBorder p="xs" radius="sm" style={{ borderColor: 'var(--mantine-color-red-7)' }}>
-          <Text size="sm" c="red.4" style={{ whiteSpace: 'pre-wrap' }}>
+          <Text size="sm" style={{ color: 'light-dark(var(--mantine-color-red-8), var(--mantine-color-red-4))', whiteSpace: 'pre-wrap' }}>
             {block.text}
           </Text>
         </Paper>
@@ -105,7 +105,7 @@ function BlockView(props: {
       );
     case 'retry':
       return (
-        <Text size="xs" c="yellow.5" ta="center">
+        <Text size="xs" ta="center" style={{ color: 'light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-4))' }}>
           {block.retry?.reason || '重试'}（{block.retry?.waitMs ?? 0}ms 后）
         </Text>
       );
@@ -135,7 +135,7 @@ function ThinkingBlock({ text }: { text: string }) {
         <span>思考</span> {open ? '▾' : '▸'}
       </Text>
       {open && (
-        <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap', borderLeft: '2px solid var(--mantine-color-dark-4)', paddingLeft: 8 }}>
+        <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap', borderLeft: '2px solid var(--mantine-color-default-border)', paddingLeft: 8 }}>
           {text}
         </Text>
       )}

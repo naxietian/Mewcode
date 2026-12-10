@@ -24,7 +24,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     if (this.state.error) {
       return (
         <Box p="md" data-testid="error-boundary">
-          <Text fw={700} c="red.4" mb="xs">
+          <Text fw={700} mb="xs" style={{ color: 'light-dark(var(--mantine-color-red-8), var(--mantine-color-red-4))' }}>
             界面出错了（已拦截，不会黑屏）
           </Text>
           <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
