@@ -34,12 +34,12 @@
 - 分支 `feat/m2-electron`（从 `feat/m1-web` 切出，最新提交 `de15e9be`），阶段 2 文档已批准。
 - **已知环境限制（必须遵守，用户 2026-12-09 明确要求写进文档）**：
   1. `C:\Users\Lenovo\AppData\Roaming\mewcode-desktop` 的所有者是 `BUILTIN\Administrators`，ACL 授权表里 `CodexSandboxUsers` 只有 `(RX)`；普通权限进程在这个目录创建 Chromium 单实例锁文件失败（`Lock file can not be created! Error code: 5`），窗口起不来。**管理员运行 `desktop\start-dev.cmd` 可绕过**。
-  2. 因此用户数据目录已改到 `%LOCALAPPDATA%\mewcode-desktop`（`faa2aef5`），日志已改写到 `%TEMP%\mewcode-desktop-logs`（`55a4c72e`），并在 `%TEMP%\mewcode-desktop-boot.log` 双写启动记录。改完后**普通权限启动待用户验证**；若仍失败，以管理员运行为准。
+  2. 因此用户数据目录不再用 Roaming：`pickUserDataRoot()` 先探测 `%LOCALAPPDATA%\mewcode-desktop` 可写性，不可写退 `%TEMP%\mewcode-desktop-data`（`de9f33c7`）；日志写到 `userData\logs`，另在 `%TEMP%\mewcode-desktop-boot.log` 双写启动记录。**2026-12-10 普通权限实测通过**：打包版窗口创建 + 页面加载成功（`--no-sandbox` + `MEWCODE_PROJECT`），**不再需要管理员运行**。
   3. 主进程健康检查不能改用全局 `fetch`：本机系统代理会把 `127.0.0.1` 转发走 → 用 `node:http` + `app.commandLine.appendSwitch('no-proxy-server')`（`510bc0cd`）。
   4. 反复试错会留下后端 `java.exe` 孤儿进程并争抢会话库，拖慢冷启动；启动前清理或退出时确保回收。
   5. 本机 Electron 38 的 Chromium 沙箱起不来（`GPU process launch failed: error_code=18` → `FATAL GPU process isn't usable`，退出码 `-2147483645`=0x80000003）；**最小 hello-world 同样复现**，与业务代码无关。绕法：真实命令行带 `--no-sandbox`（已写进 `desktop/package.json` 的 `dev` 脚本）。
   6. `ELECTRON_RUN_AS_NODE=1` 若从宿主环境继承会让 `electron .` 退化为纯 Node（`app` undefined）秒退；`desktop/scripts/dev.js` 已 delete 该变量，正常终端无此问题。
-- 沙箱 shell 起不了 GUI（Electron 进程立即退出、`--version` 无输出）；Task 7+ 的窗口/托盘/单实例/安装包验收必须由用户在正常桌面会话跑 `desktop\start-dev.cmd` 或管理员运行；纯逻辑继续 vitest。
+- 沙箱 shell 起不了 GUI（Electron 进程立即退出、`--version` 无输出），因此我在本会话用 `--no-sandbox` + `MEWCODE_PROJECT` 直接跑 `win-unpacked\mewcode.exe` 验证到 `page loaded`；托盘/单实例/安装向导这类交互仍由用户桌面验收（`start-dev.cmd` 或快捷方式，无需管理员）。
 - 本分叉（2026-12-09）只负责验证界面可用性，已收尾；后续 Task 7–16 由主对话继续，读本文件即可接续。
 - Electron 二进制下载需镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（GitHub 直连 ECONNRESET，已实测）。
 
