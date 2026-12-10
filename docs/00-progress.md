@@ -127,3 +127,19 @@
 - 文件变更产生点：`src/main/java/com/mewcode/agent/StreamingExecutor.java`（`executeSingle` 里 `FileChangeProbe.snapshot` → `tool.execute` → `diff` → 发 `FileChangeEvent`；`WriteFile`/`EditFile` 前缀 64 KB 截断）
 - 构建：Gradle Kotlin DSL，Java 21 toolchain，JUnit 5.11.4，Jackson 2.21.3，Javalin 6.6.0
 - 测试命令：`.\gradlew.bat test --console=plain`（**必须**带 `sandbox_permissions: danger-full-access`，workspace-write 下 java.exe 起不来）
+## 阶段 2 交接（2026-12-10，分叉会话末）
+
+分支 `feat/m2-electron`。已提交到 `e3d19e7e`（含 AC-E11 反馈），工作区还有未提交的「日志窗口/托盘兜底」改动（`desktop/src/logWindow.ts` 新增，`main.ts`/`menu.ts`/`tray.ts` 修改）。
+
+**已完成**：Task 1–14 基本落地——端口/令牌/启动器/健康检查/单实例/窗口/菜单/托盘/preload/IPC/jlink runtime/electron-builder 三件套/首启向导（可浏览目录、Key 掩码提示、保留旧 Key）/崩溃恢复/日志。产物：`desktop/release8/win-unpacked`（runtime 60.9MB + `mewcode.jar` 84.5MB + `app.asar`）、`mewcode-0.1.0-portable.zip`（约 213MB）、`release5` 里的装配安装包（213MB，NSIS 装配失败，未打自解压）。手工验收：AC-E1…AC-E11 除托盘外均已走通（用户逐条验过）。
+
+**已知问题（重要）**
+1. **托盘图标在本机不可见**：`tray constructed destroyed=false`、图标 256×256 非空、任务栏设置里能看到 `Electron` 项（带 M 图标、开关「开」），但 `^` 里没有；`tray.getBounds()` 在 Windows 恒为 0（不可靠）；`displayBalloon` 气泡也不弹（AUMID 已改 `process.execPath`，仍不弹，疑似本机通知被系统拦截）。代码侧已尽力：exe 图标兜底、32px、2s 重建、气泡测试菜单。**不要继续在这台机器上猜**，checklist-m2 的 AC-E7 记“托盘对象创建成功、系统未显示”，继续主线。
+2. `shell.openPath`（文件/文件夹/explorer /select）在本机被安全软件拦，连 explorer 都报“Windows 无法访问指定设备”。已加**应用内日志窗口**（帮助 → 查看日志…）绕开 shell，这个可用。
+3. 便携版正在运行时不能覆盖解压（`app.asar` 被占用）——更新时要先关程序或解压到新目录。
+
+**打包/重打 asar 的方法（已验证）**：`cd desktop && npm run build` → `Copy-Item dist\*.js .cache\appstage\dist\` → `node node_modules\@electron\asar\bin\asar.js pack .cache\appstage release8\it9.asar` → 从 `release8\win-unpacked` robocopy 到新目录 → 用新 asar 覆盖 `resources\app.asar` → 拷贝 `data\.mewcode\config.yaml`。构建标记在 `src/main.ts` 的 `BUILD_STAMP`，每次改完换字符串方便用户确认版本。
+
+**环境变量坑**：Electron 下载需 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`；NSIS 需要把 TEMP 指到 D: 下可写目录（`makensis` 的 `!tempfile` 失败）；`electron-builder` 需 `CSC_IDENTITY_AUTO_DISCOVERY=false` + `ELECTRON_CACHE` 指向已解压的 electron 缓存；`signAndEditExecutable:false` 会跳过 rcedit（exe 版本信息仍是 “Electron”，所以托盘设置里显示 Electron）。
+
+**下一步**：① 提交当前日志窗口/托盘兜底改动；② Task 15：写 `scripts/accept-m2.ps1`（单实例、端口选择、健康检查、崩溃重启、打包产物结构）+ 跑通；③ Task 16：把 `checklist-m2.md` 里 AC-E1…AC-E11 的手工结果补齐（含托盘那条按上面口径）；④ 用最终 asar 重打 `win-unpacked` + 便携 zip + 安装包，更新 `00-progress.md` 后提交。

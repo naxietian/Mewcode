@@ -6,12 +6,19 @@ export interface TrayDeps {
   quit: () => void;
 }
 
-export function createTray(deps: TrayDeps): Tray {
+export type TrayLog = (message: string) => void;
+
+export function createTray(deps: TrayDeps, log: TrayLog = () => {}): Tray {
   const icon = appIconPath();
-  let image = icon ? nativeImage.createFromPath(icon) : nativeImage.createEmpty();
-  // 图标读不到（asar 路径/权限问题）时退回 exe 自带图标，至少能看见托盘。
-  if (image.isEmpty()) image = nativeImage.createFromPath(process.execPath);
-  if (!image.isEmpty()) image = image.resize({ width: 16, height: 16 });
+  // 先试 exe 自带图标（Windows 对 HICON 最稳），失败再用资源里的 png。
+  let image = nativeImage.createFromPath(process.execPath);
+  let source = 'exe';
+  if (image.isEmpty()) {
+    image = icon ? nativeImage.createFromPath(icon) : nativeImage.createEmpty();
+    source = icon ?? '(none)';
+  }
+  log(`tray icon source=${source} empty=${image.isEmpty()} size=${image.getSize().width}x${image.getSize().height}`);
+  if (!image.isEmpty()) image = image.resize({ width: 32, height: 32 });
   const tray = new Tray(image);
   tray.setToolTip('mewcode — 点击显示窗口');
   tray.setContextMenu(
@@ -22,5 +29,6 @@ export function createTray(deps: TrayDeps): Tray {
     ]),
   );
   tray.on('click', deps.show);
+  log(`tray constructed destroyed=${tray.isDestroyed()}`);
   return tray;
 }

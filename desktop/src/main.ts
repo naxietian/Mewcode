@@ -2,7 +2,7 @@
  * 主进程：单实例 → 读配置 → 起后端（空闲端口 + 注入令牌）→ 等 /healthz → 开会话窗口。
  * 退出时先关后端再退；静态页与数据面都来自本机 jar，壳不碰协议。
  */
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, Menu, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -24,8 +24,12 @@ import {
   writeUserConfig,
   type SetupValues,
 } from './setup';
-import { appIconPath } from './assets';
 import { showSetupWindow } from './setupWindow';
+import { showLogWindow } from './logWindow';
+
+// 托盘/通知区的名字取可执行文件描述，不打 rcedit 时会显示成 “Electron”。
+app.setName('mewcode');
+app.setAppUserModelId(process.execPath);
 
 interface Backend {
   child: ChildProcess | null;
@@ -47,7 +51,7 @@ trace(`boot argv=${process.argv.slice(1).join(' ')}`);
 let config: DesktopConfig = { ...DEFAULT_CONFIG };
 let mainWindow: BrowserWindow | null = null;
 let tray: Electron.Tray | null = null;
-const BUILD_STAMP = '2026-12-10 16:27 mask+tray+logfile';
+const BUILD_STAMP = '2026-12-10 17:05 exeico+aumid';
 
 let quitting = false;
 let runtimeHome: RuntimeHome = { dir: '', redirected: false };
@@ -184,22 +188,50 @@ function logsDir(): string {
   return dir;
 }
 
-/** 打开日志目录；目录不存在就建，openPath 失败就把真实路径告诉用户。 */
+/** 打开日志目录；openPath 被安全软件拦截时依次退回 explorer / 复制路径。 */
 function openLogsFolder(): void {
   const dir = logsDir();
   logLine('main', 'logs open requested');
   const file = join(dir, 'main.log');
-  if (!existsSync(file)) logLine('main', 'main.log missing, opening folder');
-  void shell.openPath(existsSync(file) ? file : dir).then((err) => {
-    if (err) {
-      void dialog.showMessageBox({
+  if (!existsSync(file)) writeFileSync(file, '');
+  void shell.openPath(dir).then((err) => {
+    if (!err) return;
+    logLine('main', `openPath failed: ${err}`);
+    try {
+      spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref();
+      return;
+    } catch {
+      /* 继续退回对话框 */
+    }
+    void dialog
+      .showMessageBox({
         type: 'info',
         title: '日志目录',
-        message: '无法自动打开文件夹（可能被安全软件拦截）',
-        detail: `${dir}\n\n${err}`,
+        message: '系统不允许自动打开资源管理器，已为你准备好路径',
+        detail: dir,
+        buttons: ['复制路径', '关闭'],
+        defaultId: 0,
+        cancelId: 1,
+      })
+      .then((r) => {
+        if (r.response === 0) clipboard.writeText(dir);
       });
-    }
   });
+}
+
+/** 应用内日志快照：不依赖 Explorer/记事本。 */
+function showLogsInApp(): void {
+  const dir = logsDir();
+  const parts: string[] = [];
+  for (const name of ['main.log', 'backend.log']) {
+    try {
+      const text = readFileSync(join(dir, name), 'utf8');
+      parts.push(`===== ${name} =====\n${text.slice(-20000)}`);
+    } catch {
+      parts.push(`===== ${name} =====\n(无)`);
+    }
+  }
+  showLogWindow(parts.join('\n\n'), 'mewcode 日志（main/backend 尾部 20KB）', mainWindow);
 }
 
 function logLine(scope: string, text: string): void {
@@ -467,8 +499,6 @@ app.whenReady().then(async () => {
       openLogs: () => openLogsFolder(),
       getUrl: () => backend.url,
     });
-    logLine('main', 'tray created');
-
     MenuSet();
     // 首启（开发态仓库里有配置，不会触发）：先让用户填 Key，再起后端。
     if (!hasAnyProviderConfig()) {
@@ -481,11 +511,33 @@ app.whenReady().then(async () => {
     }
     await startBackend();
 
-    logLine('main', 'creating tray icon=' + String(appIconPath()));
-    tray = createTray({
-      show: () => mainWindow?.show(),
-      quit: () => void shutdown(),
-    });
+    if (!tray) {
+      tray = createTray(
+        {
+          show: () => mainWindow?.show(),
+          quit: () => void shutdown(),
+        },
+        (m) => logLine('main', m),
+      );
+    }
+    // Windows 11 偶尔会把新建托盘图标吞掉；2 秒后若 bounds 仍为 0 就重建一次。
+    setTimeout(() => {
+      if (!tray) return;
+      const b = tray.getBounds();
+      logLine('main', `tray bounds x=${b.x} y=${b.y} w=${b.width} h=${b.height} aumid=com.mewcode.desktop`);
+      if (b.width === 0) {
+        tray.destroy();
+        tray = createTray(
+          {
+            show: () => mainWindow?.show(),
+            quit: () => void shutdown(),
+          },
+          (m) => logLine('main', `recreate: ${m}`),
+        );
+        const b2 = tray.getBounds();
+        logLine('main', `tray recreated bounds w=${b2.width} h=${b2.height}`);
+      }
+    }, 2000);
 
     app.on('activate', () => {
       if (mainWindow) mainWindow.show();
@@ -515,6 +567,11 @@ function MenuSet(): void {
     },
     onRestartBackend: () => void restartBackend(),
     onOpenLogs: () => openLogsFolder(),
+    onViewLogs: () => showLogsInApp(),
+    onTestTray: () => {
+      logLine('main', `tray test requested tray=${tray ? 'yes' : 'no'}`);
+      tray?.displayBalloon({ title: 'mewcode', content: '托盘测试：看到这个气泡说明托盘已注册' });
+    },
     onQuit: () => void shutdown(),
   });
   Menu.setApplicationMenu(menu);
@@ -529,6 +586,13 @@ app.on('before-quit', (event) => {
 app.on('window-all-closed', () => {
   // 留在托盘，不退出；只有菜单/托盘"退出"才真正结束（AC-E7）
 });
+
+
+
+
+
+
+
 
 
 
