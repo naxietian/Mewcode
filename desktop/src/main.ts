@@ -110,6 +110,10 @@ process.on('uncaughtException', (e) => {
   }
   app.exit(1);
 });
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
+  logLine('main', `unhandled rejection: ${msg}`);
+});
 
 const single = app.requestSingleInstanceLock();
 logLine('main', `single=${single}`);
@@ -197,20 +201,26 @@ async function runSetup(): Promise<boolean> {
     model: DEFAULT_MODEL,
     workspace: config.lastProject ?? defaultWorkspace(home),
   };
-  for (;;) {
-    const values = await showSetupWindow({ preloadPath: join(__dirname, 'setup-preload.js'), defaults });
-    if (!values) return false;
-    const err = validateSetup(values);
-    if (err) {
-      await dialog.showMessageBox({ type: 'warning', title: '配置不完整', message: err });
-      continue;
-    }
-    const path = writeUserConfig(home, values);
-    mkdirSync(values.workspace, { recursive: true });
-    saveConfig({ ...config, lastProject: values.workspace });
-    logLine('main', `setup written ${path} workspace=${values.workspace}`);
-    return true;
-  }
+  const saved = await showSetupWindow({
+    preloadPath: join(__dirname, 'setup-preload.js'),
+    defaults,
+    onSave: async (values) => {
+      const err = validateSetup(values);
+      if (err) return { error: err };
+      try {
+        const path = writeUserConfig(home, values);
+        mkdirSync(values.workspace, { recursive: true });
+        saveConfig({ ...config, lastProject: values.workspace });
+        logLine('main', `setup written ${path} workspace=${values.workspace}`);
+        return { ok: true };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        logLine('main', `setup write failed: ${msg}`);
+        return { error: `写配置失败：${msg}` };
+      }
+    },
+  });
+  return saved !== null;
 }
 
 function hasAnyProviderConfig(): boolean {
@@ -375,42 +385,49 @@ async function shutdown(): Promise<void> {
 
 app.whenReady().then(async () => {
   logLine('main', 'ready');
-  config = loadConfig();
-  registerIpc({
-    selectProject: async () => {
-      const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
-        title: '选择项目目录',
-        properties: ['openDirectory', 'createDirectory'],
-      });
-      if (!r.canceled && r.filePaths[0]) await switchProject(r.filePaths[0]);
-    },
-    switchProject,
-    recentProjects: () => config.recentProjects,
-    openLogs: () => void shell.openPath(userData('logs')),
-    getUrl: () => backend.url,
-  });
+  try {
+    config = loadConfig();
+    registerIpc({
+      selectProject: async () => {
+        const r = await dialog.showOpenDialog(mainWindow ?? undefined as never, {
+          title: '选择项目目录',
+          properties: ['openDirectory', 'createDirectory'],
+        });
+        if (!r.canceled && r.filePaths[0]) await switchProject(r.filePaths[0]);
+      },
+      switchProject,
+      recentProjects: () => config.recentProjects,
+      openLogs: () => void shell.openPath(userData('logs')),
+      getUrl: () => backend.url,
+    });
 
-  MenuSet();
-  // 首启（开发态仓库里有配置，不会触发）：先让用户填 Key，再起后端。
-  if (!hasAnyProviderConfig()) {
-    const ok = await runSetup();
-    if (!ok) {
-      quitting = true;
-      app.quit();
-      return;
+    MenuSet();
+    // 首启（开发态仓库里有配置，不会触发）：先让用户填 Key，再起后端。
+    if (!hasAnyProviderConfig()) {
+      const ok = await runSetup();
+      if (!ok) {
+        quitting = true;
+        app.quit();
+        return;
+      }
     }
+    await startBackend();
+
+    tray = createTray({
+      show: () => mainWindow?.show(),
+      quit: () => void shutdown(),
+    });
+
+    app.on('activate', () => {
+      if (mainWindow) mainWindow.show();
+      else void startBackend();
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? (e.stack ?? e.message) : String(e);
+    logLine('main', `startup failed: ${msg}`);
+    dialog.showErrorBox('mewcode 启动失败', `${msg}\n\n日志：${userData('logs', 'main.log')}`);
+    app.exit(1);
   }
-  await startBackend();
-
-  tray = createTray({
-    show: () => mainWindow?.show(),
-    quit: () => void shutdown(),
-  });
-
-  app.on('activate', () => {
-    if (mainWindow) mainWindow.show();
-    else void startBackend();
-  });
 });
 
 function MenuSet(): void {

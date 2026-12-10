@@ -88,6 +88,8 @@ function html(defaults: Partial<SetupValues>): string {
 export interface SetupWindowOptions {
   preloadPath: string;
   defaults: Partial<SetupValues>;
+  /** 保存动作放在窗口内执行：失败时窗口不关、把错误显示在表单上，而不是悄悄退出。 */
+  onSave: (values: SetupValues) => Promise<{ ok: true } | { error: string }>;
 }
 
 /** 打开设置窗并等待结果；取消/关闭返回 null。 */
@@ -123,7 +125,13 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
       resolve(value);
     };
     const onCancel = (): void => done(null);
-    ipcMain.handle('setup:save', (_e, values: SetupValues) => {
+    ipcMain.handle('setup:save', async (_e, values: SetupValues) => {
+      try {
+        const r = await opts.onSave(values);
+        if ('error' in r) return { error: r.error };
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e) };
+      }
       done(values);
       return { ok: true };
     });
