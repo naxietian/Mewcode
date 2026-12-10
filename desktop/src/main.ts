@@ -18,6 +18,8 @@ import {
   DEFAULT_PROTOCOL,
   defaultWorkspace,
   hasProviderConfig,
+  maskKey,
+  readProviderConfig,
   validateSetup,
   writeUserConfig,
   type SetupValues,
@@ -179,6 +181,22 @@ function logsDir(): string {
   return dir;
 }
 
+/** 打开日志目录；目录不存在就建，openPath 失败就把真实路径告诉用户。 */
+function openLogsFolder(): void {
+  const dir = logsDir();
+  logLine('main', 'logs folder requested');
+  void shell.openPath(dir).then((err) => {
+    if (err) {
+      void dialog.showMessageBox({
+        type: 'info',
+        title: '日志目录',
+        message: '无法自动打开文件夹（可能被安全软件拦截）',
+        detail: `${dir}\n\n${err}`,
+      });
+    }
+  });
+}
+
 function logLine(scope: string, text: string): void {
   const line = `${new Date().toISOString()} ${text}\n`;
   try {
@@ -234,11 +252,13 @@ function hasProjectConfig(dir: string): boolean {
 async function runSetup(): Promise<boolean> {
   const home = runtimeHome.dir;
   const fallbackWs = runtimeHome.redirected ? join(home, 'workspace') : defaultWorkspace(home);
-  const defaults: Partial<SetupValues> = {
-    protocol: DEFAULT_PROTOCOL,
-    baseUrl: DEFAULT_BASE_URL,
-    model: DEFAULT_MODEL,
+  const existing = readProviderConfig(home);
+  const defaults: Partial<SetupValues> & { apiKeyMasked?: string } = {
+    protocol: existing?.protocol ?? DEFAULT_PROTOCOL,
+    baseUrl: existing?.baseUrl ?? DEFAULT_BASE_URL,
+    model: existing?.model ?? DEFAULT_MODEL,
     workspace: config.lastProject ?? fallbackWs,
+    ...(existing?.apiKey ? { apiKeyMasked: maskKey(existing.apiKey) } : {}),
   };
   const saved = await showSetupWindow({
     preloadPath: join(__dirname, 'setup-preload.js'),
@@ -369,7 +389,7 @@ async function startBackend(): Promise<void> {
         cancelId: 2,
       }).then((r) => {
         if (r.response === 0) void startBackend();
-        else if (r.response === 1) void shell.openPath(userData('logs', 'backend.log'));
+        else if (r.response === 1) openLogsFolder();
         else app.quit();
       });
     } else {
@@ -392,7 +412,7 @@ async function offerRestart(code: number | null): Promise<void> {
     cancelId: 2,
   });
   if (r.response === 0) void startBackend();
-  else if (r.response === 1) void shell.openPath(userData('logs', 'backend.log'));
+  else if (r.response === 1) openLogsFolder();
   else app.quit();
 }
 
@@ -438,7 +458,7 @@ app.whenReady().then(async () => {
       },
       switchProject,
       recentProjects: () => config.recentProjects,
-      openLogs: () => void shell.openPath(userData('logs')),
+      openLogs: () => openLogsFolder(),
       getUrl: () => backend.url,
     });
 
@@ -486,7 +506,7 @@ function MenuSet(): void {
       });
     },
     onRestartBackend: () => void restartBackend(),
-    onOpenLogs: () => void shell.openPath(userData('logs')),
+    onOpenLogs: () => openLogsFolder(),
     onQuit: () => void shutdown(),
   });
   Menu.setApplicationMenu(menu);
@@ -501,5 +521,8 @@ app.on('before-quit', (event) => {
 app.on('window-all-closed', () => {
   // 留在托盘，不退出；只有菜单/托盘"退出"才真正结束（AC-E7）
 });
+
+
+
 
 

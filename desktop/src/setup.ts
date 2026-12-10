@@ -7,6 +7,8 @@ import { join } from 'node:path';
 
 export interface SetupValues {
   apiKey: string;
+  /** 用户没改 Key 时只更新其它字段，沿用原有 api_key */
+  keepKey?: boolean;
   baseUrl: string;
   model: string;
   /** openai | openai-compat | anthropic */
@@ -61,7 +63,7 @@ export function hasProviderConfig(dir: string): boolean {
 }
 
 export function validateSetup(values: SetupValues): string | null {
-  if (!values.apiKey.trim()) return 'API Key 不能为空';
+  if (!values.keepKey && !values.apiKey.trim()) return 'API Key 不能为空';
   if (/^(sk-)?x{3,}|your[-_ ]?api[-_ ]?key/i.test(values.apiKey.trim())) return '请填写真实的 API Key';
   if (!/^https?:\/\//i.test(values.baseUrl.trim())) return 'Base URL 必须是 http(s) 地址';
   if (!values.model.trim()) return '模型名不能为空';
@@ -73,6 +75,43 @@ export function validateSetup(values: SetupValues): string | null {
 export function writeUserConfig(home: string, values: SetupValues): string {
   const path = userConfigPath(home);
   mkdirSync(join(home, '.mewcode'), { recursive: true });
-  writeFileSync(path, buildConfigYaml(values), 'utf8');
+  let apiKey = values.apiKey;
+  if (values.keepKey) {
+    const old = readProviderConfig(home);
+    if (old?.apiKey) apiKey = old.apiKey;
+  }
+  writeFileSync(path, buildConfigYaml({ ...values, apiKey }), 'utf8');
   return path;
 }
+/** 掩码显示：保留头 6 位和尾 4 位，中间打码（如 sk-ws-****fKOs）。 */
+export function maskKey(key: string): string {
+  const k = key.trim();
+  if (k.length <= 10) return k.slice(0, 2) + '****' + k.slice(-2);
+  return k.slice(0, 6) + '****' + k.slice(-4);
+}
+
+/** 从已有 config.yaml / config.yml 读出 provider 字段；读不到返回 null。 */
+export function readProviderConfig(dir: string): Partial<SetupValues> | null {
+  const paths = [join(dir, '.mewcode', 'config.yaml'), join(dir, '.mewcode', 'config.yml')];
+  const path = paths.find((p) => existsSync(p));
+  if (!path) return null;
+  try {
+    const text = readFileSync(path, 'utf8');
+    const pick = (name: string): string | undefined => {
+      const m = new RegExp(`^\\s*${name}:\\s*['"]?(.*?)['"]?\\s*$`, 'm').exec(text);
+      return m ? m[1] : undefined;
+    };
+    const protocol = pick('protocol');
+    const apiKey = pick('api_key');
+    if (!apiKey) return null;
+    return {
+      apiKey,
+      baseUrl: pick('base_url'),
+      model: pick('model'),
+      protocol: protocol === 'openai' || protocol === 'anthropic' ? protocol : 'openai-compat',
+    };
+  } catch {
+    return null;
+  }
+}
+

@@ -59,7 +59,12 @@ function html(defaults: Partial<SetupValues>): string {
 <script>
   const d = ${d};
   const $ = (id) => document.getElementById(id);
-  $('apiKey').value = d.apiKey || '';
+  const masked = d.apiKeyMasked || '';
+  $('apiKey').value = masked || d.apiKey || '';
+  if (masked) { $('apiKey').type = 'text'; }
+  $('apiKey').addEventListener('focus', () => {
+    if ($('apiKey').type === 'text' && $('apiKey').value === masked) { $('apiKey').value = ''; $('apiKey').type = 'password'; }
+  });
   $('baseUrl').value = d.baseUrl || 'https://api.deepseek.com/v1';
   $('model').value = d.model || 'deepseek-v4.1-flash-1017';
   $('protocol').value = d.protocol || 'openai-compat';
@@ -71,14 +76,16 @@ function html(defaults: Partial<SetupValues>): string {
   };
   $('save').onclick = async () => {
     const err = $('err');
+    const keepKey = !!masked && $('apiKey').value === masked;
     const v = {
-      apiKey: $('apiKey').value,
+      apiKey: keepKey ? '' : $('apiKey').value,
+      keepKey,
       baseUrl: $('baseUrl').value,
       model: $('model').value,
       protocol: $('protocol').value,
       workspace: $('workspace').value,
     };
-    if (!v.apiKey.trim()) { err.textContent = '请填写 API Key'; return; }
+    if (!keepKey && !v.apiKey.trim()) { err.textContent = '请填写 API Key'; return; }
     err.textContent = '';
     $('save').disabled = true;
     const r = await window.mewcodeSetup.save(v);
@@ -91,7 +98,7 @@ function html(defaults: Partial<SetupValues>): string {
 
 export interface SetupWindowOptions {
   preloadPath: string;
-  defaults: Partial<SetupValues>;
+  defaults: Partial<SetupValues> & { apiKeyMasked?: string };
   /** 保存动作放在窗口内执行：失败时窗口不关、把错误显示在表单上，而不是悄悄退出。 */
   onSave: (values: SetupValues) => Promise<{ ok: true } | { error: string }>;
 }
@@ -154,3 +161,4 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
     void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html(opts.defaults)));
   });
 }
+
