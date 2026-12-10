@@ -15,7 +15,24 @@ public final class ServerToken {
     private static final char[] HEX = "0123456789abcdef".toCharArray();
     private final String value;
 
+    /**
+     * 由宿主显式注入（Electron 壳用环境变量传一个随机令牌）；空值回退到随机生成，
+     * 这样独立的 TUI/命令行启动行为不变。
+     */
+    public ServerToken(String explicit) {
+        this.value = explicit == null || explicit.isBlank() ? randomHex() : explicit.trim();
+    }
+
     public ServerToken() {
+        this(null);
+    }
+
+    /** Electron 壳通过 {@code MEWCODE_REMOTE_TOKEN} 注入；没有就自己生成。 */
+    public static ServerToken fromEnvironment() {
+        return new ServerToken(System.getenv("MEWCODE_REMOTE_TOKEN"));
+    }
+
+    private static String randomHex() {
         byte[] bytes = new byte[16];
         new SecureRandom().nextBytes(bytes);
         char[] out = new char[bytes.length * 2];
@@ -23,7 +40,7 @@ public final class ServerToken {
             out[i * 2] = HEX[(bytes[i] >> 4) & 0xf];
             out[i * 2 + 1] = HEX[bytes[i] & 0xf];
         }
-        this.value = new String(out);
+        return new String(out);
     }
 
     public String value() {

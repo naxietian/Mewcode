@@ -73,15 +73,15 @@ data: {"type":"tool_use","seq":1042,"sessionId":"s_...","ts":1767000000123,"data
 | `cancel` | `{}` | 是 | 中断当前生成；无生成时为 no-op |
 | `ping` | `{}` | 是 | 保活；回 `pong` 走 SSE 还是 WS 待定 |
 
-连接鉴权：握手时校验 `Origin` 与 token（cookie 或 `Sec-WebSocket-Protocol` 携带），失败直接 `403` 关闭。
+连接鉴权：token 走 `?token=`（浏览器 WS 不能带 `Authorization` 头；服务只监听回环）。Javalin 的 WS 升级不走 HTTP `before` 链，服务端在 `onConnect` 校验 `Origin` 与 token，失败以 `1008` 关闭；非回环 Origin（含同 Host 的 DNS rebinding 情形）一律拒绝。
 
 ## 4. 鉴权与网络边界
 
 1. 服务只 bind `127.0.0.1`，不可从局域网访问（N5）。
 2. 启动生成**一次性 token**，有效期 = 进程生命周期；写入壳可读位置，前端随每个请求带上（`Authorization: Bearer <token>`）。
-3. 校验 `Origin` 白名单：`http://127.0.0.1:<port>`、`file://`（若壳用 file 协议，实际按壳方案定）。
+3. 校验 `Origin` 白名单：只允许回环 host（`127.0.0.1`/`localhost`/`::1`，端口不限）；无 Origin 的非浏览器客户端放行、由 token 兜底；`"null"` 不放行。WS 在 `onConnect` 复核同一策略。
 4. 设置 CSP：默认 `default-src 'self'`；`img-src 'self' data:`；禁止 `unsafe-eval`。
-5. token 不进 URL query（避免日志泄漏）；SSE 与 WS 用 cookie/协议头携带。
+5. token 现实上走 URL query（SSE `/events?token=`、WS `/ws?token=`）：浏览器 EventSource/WebSocket 带不了自定义头，这是阶段 1 的既定取舍；日志脱敏列为阶段 3 项。
 6. 壳层 `nodeIntegration: false`、`contextIsolation: true`，仅通过 preload 暴露白名单方法。
 
 ## 5. REST 约定

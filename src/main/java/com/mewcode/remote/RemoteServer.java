@@ -51,6 +51,7 @@ import com.mewcode.remote.protocol.ApprovalRegistry;
 import com.mewcode.remote.protocol.EventCodec;
 import com.mewcode.remote.protocol.EventEnvelope;
 import com.mewcode.remote.protocol.JavalinSseSink;
+import com.mewcode.remote.protocol.OriginPolicy;
 import com.mewcode.remote.protocol.ServletSseSink;
 import com.mewcode.remote.protocol.ServerToken;
 import com.mewcode.remote.protocol.SseHub;
@@ -95,7 +96,7 @@ public class RemoteServer {
      * 只在进程内有效；重启后回退到磁盘消息回放。
      */
     private final Map<String, List<EventEnvelope>> sessionBuffers = new ConcurrentHashMap<>();
-    private final ServerToken serverToken = new ServerToken();
+    private final ServerToken serverToken = ServerToken.fromEnvironment();
 
     // ── Agent 核心组件 ────────────────────────────────────────────────
     private Agent agent;
@@ -148,8 +149,15 @@ public class RemoteServer {
     public void run() throws Exception {
         // 初始化 Agent（复刻 TUI 的 initializeProvider 流程）
         initAgent();
-        // 连接 MCP 服务器
-        initMcpServers();
+        // MCP 服务器后台连接：npx 冷启动常要几十秒，不能挡住端口绑定（桌面端要求 5 秒内出窗口）。
+        // 连上后工具增量注册，事件走 SSE 缓冲区重放，不丢。
+        Thread.startVirtualThread(() -> {
+            try {
+                initMcpServers();
+            } catch (Throwable e) {
+                System.err.println("MCP init failed: " + e);
+            }
+        });
 
         // 解析监听地址（格式 ":18888" 或 "0.0.0.0:18888"）
         int port = parsePort(addr);
@@ -176,6 +184,14 @@ public class RemoteServer {
         })
                 // 除静态页与健康检查外，一律要 Bearer 令牌（transport.md §7）
                 .before(ctx -> {
+                    // 只接受本机页面：浏览器扩展/远程网页即使拿到令牌也会被 Origin 拦下
+                    if (!OriginPolicy.isAllowed(ctx.header("Origin"), ctx.header("Host"))) {
+                        throw new HttpResponseException(403, "forbidden origin");
+                    }
+                    ctx.header("Content-Security-Policy",
+                            "default-src 'self'; img-src 'self' data:; "
+                                    + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+                                    + "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*");
                     String path = ctx.path();
                     if (path.equals("/") || path.equals("/index.html") || path.equals("/healthz")
                             || path.startsWith("/assets/")) {
@@ -306,8 +322,14 @@ public class RemoteServer {
                     ctx.json(Map.of("ok", true));
                 })
                 .ws("/ws", ws -> {
-                    // 浏览器 WebSocket 不能带 Authorization 头：令牌走 query（仅回环监听）
+                    // 浏览器 WebSocket 不能带 Authorization 头：令牌走 query（仅回环监听）。
+                    // WS 升级不会走上面的 before 链（Javalin 只跑 WEBSOCKET_BEFORE_UPGRADE），
+                    // 所以 Origin 必须在这里自己查一遍（transport.md §3 的 WS 行）。
                     ws.onConnect(ctx -> {
+                        if (!OriginPolicy.isAllowed(ctx.header("Origin"))) {
+                            ctx.closeSession(1008, "forbidden origin");
+                            return;
+                        }
                         if (!serverToken.matches(ctx.queryParam("token"))) {
                             ctx.closeSession(1008, "unauthorized");
                         }
