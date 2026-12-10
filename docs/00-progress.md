@@ -166,3 +166,11 @@
 - **Important**：WS 在 `onConnect` 校验 Origin（Javalin 升级不走 before 链），OriginPolicy 收紧为仅回环（去掉同 Host 与 `"null"`）；`window.ts` 导航改用 `new URL()` 白名单且外链仅 http(s)；托盘补 `resources/icon.png`（`build/icon.png` 生成并打包）+ 4 项菜单 + `getFileIcon` 兜底；`restartBackend` 加 `expectingExit` 与串行门，主动重启不再弹“后端已停止”；`setupWindow` 直接显示；`accept-m2.ps1` 按 mtime 选最新产物、校验 `window shown`、退出后无 `mewcode.jar` 残留、asar 无测试文件；`pickPort` 失败重试一次；`MEWCODE_ALLOW_MULTI` 仅开发态生效。
 - **验证**：desktop 34 单测 + `tsc` 0 错；`gradlew test --offline` 绿；`release13`（setup 213,680,483B）重建；`accept-m2 -Release release13` 6/6 PASS。
 - **文档**：`transport.md` 的 WS 鉴权/Origin/CSP 描述改成与实现一致；`checklist-m2.md` AC-E6 托盘改为“图标已打包、待用 release13 复验”，AC-E8 明确 `--no-sandbox` 兜底与“不声称 OS 沙箱已验证”。
+
+## 阶段 2 合并（2026-12-10）
+
+阶段 2 收尾完成：评审修复提交 `5ea57e0b`，合并提交 `cac878c0`（`feat/m2-electron` → `feat/m1-web`，`--no-ff`），合并后 desktop 34 单测 + `gradlew test --offline` 均绿，`feat/m2-electron` 已删除。
+
+- 产物：`desktop/release13/`（setup 213,680,483B、win-unpacked、`resources/icon.png`），`accept-m2 -Release release13` 6/6 PASS。
+- 待用户复验（唯一）：用 release13 看托盘图标/菜单是否显示（若仍不显示，按环境限制记）。
+- 下一步：阶段 3（差异化功能）或先处理阶段 3 规划。
