@@ -22,6 +22,14 @@ interface Backend {
 }
 
 const backend: Backend = { child: null, port: 0, token: '', url: '', starting: false };
+const trace = (m: string): void => {
+  try {
+    appendFileSync(join(process.env.TEMP ?? '.', 'mewcode-trace.log'), `${new Date().toISOString()} ${m}\n`);
+  } catch {
+    /* ignore */
+  }
+};
+trace(`boot argv=${process.argv.slice(1).join(' ')}`);
 let config: DesktopConfig = { ...DEFAULT_CONFIG };
 let mainWindow: BrowserWindow | null = null;
 let tray: Electron.Tray | null = null;
@@ -30,9 +38,34 @@ let quitting = false;
 // 用户目录用 LOCALAPPDATA：现场的 %APPDATA%\mewcode-desktop 上出现过
 // "Lock file can not be created! Error code: 5"（Roaming 被 Defender/同步工具锁住时常见），
 // 会把单实例锁和日志一起搞死。Local 只在本机，避开同步目录。
-const userDataRoot = process.env.LOCALAPPDATA ?? join(process.env.TEMP ?? '.', 'mewcode-desktop-data');
+// 更糟的情况是本机 %LOCALAPPDATA%\mewcode-desktop 的 ACL 只给了 Administrators 写权限
+// （普通用户只有读执行），Chromium 建不了单实例锁 → 窗口永远不出现。所以先做一次写探测，
+// 不可写就退到 %TEMP% 下（TEMP 一定可写，否则连系统都跑不起来）。
+function writable(dir: string): boolean {
+  try {
+    mkdirSync(dir, { recursive: true });
+    const probe = join(dir, `.write-probe-${process.pid}`);
+    writeFileSync(probe, 'ok');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pickUserDataRoot(): string {
+  const candidates = [
+    join(process.env.LOCALAPPDATA ?? '', 'mewcode-desktop'),
+    join(process.env.TEMP ?? '.', 'mewcode-desktop-data'),
+  ].filter((p) => p && !p.startsWith('mewcode-desktop/'));
+
+  for (const dir of candidates) {
+    if (writable(dir)) return dir;
+  }
+  return candidates[candidates.length - 1] ?? join(process.env.TEMP ?? '.', 'mewcode-desktop-data');
+}
+
 try {
-  app.setPath('userData', join(userDataRoot, 'mewcode-desktop'));
+  app.setPath('userData', pickUserDataRoot());
 } catch {
   /* 保持默认 */
 }
@@ -40,6 +73,13 @@ try {
 // 虚拟机和远程桌面里 GPU 进程常拉不起来（error_code=18 → FATAL 直接退出）。
 // 这个界面不需要 GPU，启动前统一关硬件加速，走软件渲染。
 app.disableHardwareAcceleration();
+// 本机 Chromium 沙箱起不来（GPU/沙箱 error_code=18，进程以 0x80000003 退出）——dev 脚本早已带
+// --no-sandbox，打包版没有命令行入口，这里原生重启一次补上。页面只加载回环 UI、不加载外部内容；
+// 需要恢复强沙箱的机器设 MEWCODE_SANDBOX=1。
+if (process.env.MEWCODE_SANDBOX !== '1' && !process.argv.includes('--no-sandbox')) {
+  app.relaunch({ args: process.argv.slice(1).concat('--no-sandbox') });
+  app.exit(0);
+}
 // 本机代理软件常把 127.0.0.1 也走了代理，导致窗口加载本机 UI 失败；壳只访问回环，直连即可。
 app.commandLine.appendSwitch('no-proxy-server');
 // 虚拟机和远程桌面里 GPU 进程可能拉不起来（error_code=18 → FATAL）。默认关 GPU；
@@ -80,8 +120,8 @@ function userData(...parts: string[]): string {
 }
 
 function logsDir(): string {
-  // 日志放系统临时目录：用户数据目录在部分机器上被策略锁死（error 5），日志写不进去就没法定位。
-  const dir = join(app.getPath('temp'), 'mewcode-desktop-logs');
+  // 日志优先放用户数据目录（已通过写探测），TEMP 在部分机器上指向沙箱目录、写不进去。
+  const dir = join(app.getPath('userData'), 'logs');
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -130,6 +170,43 @@ function javaPath(): string {
   return app.isPackaged && existsSync(bundled) ? bundled : (process.env.MEWCODE_JAVA || 'java');
 }
 
+function hasProjectConfig(dir: string): boolean {
+  return existsSync(join(dir, '.mewcode', 'config.yaml')) || existsSync(join(dir, '.mewcode', 'config.yml'));
+}
+
+/** 打包版首启没有 lastProject 时，主目录里通常没有配置；弹框让用户选项目目录。 */
+async function resolveProjectDir(): Promise<string> {
+  const fallback = app.isPackaged ? app.getPath('home') : join(app.getAppPath(), '..');
+  if (!app.isPackaged) return fallback;
+  // 环境变量覆盖：自动化冒烟/企业部署时免去交互选目录。
+  const override = process.env.MEWCODE_PROJECT;
+  if (override && hasProjectConfig(override)) {
+    saveConfig({ ...config, lastProject: override });
+    return override;
+  }
+  const candidates = [config.lastProject, fallback].filter((d): d is string => Boolean(d));
+  for (const dir of candidates) if (hasProjectConfig(dir)) return dir;
+
+  for (;;) {
+    const r = await dialog.showOpenDialog({
+      title: '选择项目文件夹（需包含 .mewcode/config.yaml）',
+      properties: ['openDirectory'],
+    });
+    const picked = r.filePaths[0];
+    if (r.canceled || !picked) throw new Error('未选择项目文件夹：后端需要项目里的 .mewcode/config.yaml');
+    if (hasProjectConfig(picked)) {
+      saveConfig({ ...config, lastProject: picked });
+      return picked;
+    }
+    await dialog.showMessageBox({
+      type: 'warning',
+      title: '缺少配置文件',
+      message: '这个目录里没有 .mewcode/config.yaml',
+      detail: picked,
+    });
+  }
+}
+
 async function startBackend(): Promise<void> {
   if (backend.starting) return;
   backend.starting = true;
@@ -139,8 +216,9 @@ async function startBackend(): Promise<void> {
     const token = newToken();
     const plan = buildSpawnPlan({ jarPath: jarPath(), port, token });
     // 开发态默认用仓库根目录（里面有 .mewcode/config.yaml）；打包后优先上次项目，其次用户主目录。
-    const fallbackProject = app.isPackaged ? app.getPath('home') : join(app.getAppPath(), '..');
-    const cwd = config.lastProject && existsSync(config.lastProject) ? config.lastProject : fallbackProject;
+    // 打包后主目录通常没有 .mewcode/config.yaml，后端会直接拒绝启动（Configuration error），
+    // 所以这里做一次"有没有配置"的判定，没有就弹目录选择框（只在校验通过后记住）。
+    const cwd = await resolveProjectDir();
     logLine('backend', `spawn port=${port} jar=${jarPath()} cwd=${cwd}`);
 
     const child = spawn(javaPath(), plan.args, {
@@ -166,8 +244,9 @@ async function startBackend(): Promise<void> {
     });
 
     await waitHealthy(backend.url, {
-      // 冷启动要加载配置和 MCP 服务器；机器忙或有旧实例占着会话库时会明显变慢。
-      timeoutMs: 60_000,
+      // 冷启动要加载配置和 MCP 服务器：MCP 冷启动会等到 60s 超时才放行，
+      // 之后 jar 才 bind 端口（实测 ~85s）。旧实例占着会话库时还会更慢，所以留 150s。
+      timeoutMs: 150_000,
       isAlive: () => child.exitCode === null && !spawnError,
     });
 

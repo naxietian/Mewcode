@@ -36,8 +36,10 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  createDesktopShortcut: true
-  createStartMenuShortcut: true
+  createDesktopShortcut: false
+  createStartMenuShortcut: false
+  include: scripts/installer.nsh
+  runAfterFinish: false
   shortcutName: mewcode
   uninstallDisplayName: mewcode
 

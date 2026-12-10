@@ -19,14 +19,15 @@
 
 ## 当前阶段
 
-阶段 2（Electron 壳）**执行中，Task 1–15 代码已落地并提交**（2026-12-10）：
-- Task 7–12 主进程：窗口/外链、单实例、菜单/托盘、项目选择 IPC、preload 安全面、崩溃弹窗+后端重启；`desktop` 13 tests 绿、`tsc --noEmit` 0 错。
-- Task 13/14 打包链路已打通：jlink（`java.se` 聚合模块，60.9 MB）+ electron-builder + NSIS。产物在 `desktop\release3\`：
-  - `win-unpacked\`（`mewcode.exe` + `resources\{app.asar, mewcode.jar 84.6 MB, runtime\bin\java.exe}`）
-  - `mewcode-0.1.0-setup.exe`（213.7 MB，**安装向导版**，用户双击验证）
-- 打包必须带的环境（否则失败）：`TEMP/TMP` 指到存在的目录；`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`；`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE` 指到 `desktop\.cache\`；`ELECTRON_BUILDER_BINARIES_MIRROR` 同上。`electron-builder.yml` 里 `win.signAndEditExecutable: false`（跳过无签名的 rcedit/签名步骤，正式发版在 CI 开）。
-- **手工待验**（本会话 shell 起不了 GUI、静默安装被系统拦截 exit 2）：Task 7/8/9/11/12 的窗口行为、Task 14 安装向导、Task 16 AC-E1–E10。纯逻辑已自动验证：Task 13 用 `7za l` 确认安装包含 268 文件（含 java.exe/jar/asar）。
-- 下一步：用户在正常桌面跑 `desktop\release3\win-unpacked\mewcode.exe` 或安装包，按 `checklist-m2.md` 验收；通过后勾 tasks-m2 剩余项、提交收尾。
+阶段 2（Electron 壳）**执行中，Task 1–16 代码已落地并提交**（2026-12-10）：
+- Task 7–12 主进程：窗口/外链、单实例、菜单/托盘、项目选择 IPC、preload 安全面、崩溃弹窗+后端重启；`desktop` 17 tests 绿、`tsc --noEmit` 0 错。
+- **打包链路已打通并在本会话实测到页面加载**（`release3\win-unpacked`，带 `--no-sandbox` + `MEWCODE_PROJECT`）：
+  - `main.log`：`ready` → `window created` → `page loaded`（启动到窗口约 70s，因 MCP 冷启动 60s 超时；已把等待上限调到 150s）。
+  - 产物 `release3\`：`mewcode-0.1.0-setup.exe`（213.7 MB 向导包，快捷方式已带 `--no-sandbox`）+ `win-unpacked\`（绿色版）。
+- **首次运行**：无 `lastProject` 时弹目录选择框，选含 `.mewcode/config.yaml` 的项目（例如 `D:\develop\mewcode-java`）；也可用 `MEWCODE_PROJECT` 环境变量。
+- 打包必须带的环境（否则失败）：`TEMP/TMP` 指到存在的目录；`ELECTRON_MIRROR`/`ELECTRON_BUILDER_BINARIES_MIRROR` 指 npmmirror；`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE` 指 `desktop\.cache\`；`win.signAndEditExecutable: false`（跳过无签名 rcedit）。
+- **手工待验**（本会话 shell 起不了交互式 GUI、安装向导不能静默装）：Task 8/9/11/12 的窗口行为、Task 14 安装/卸载向导、Task 16 AC-E1–E10。自动已验：Task 13（`7za l` 安装包含 java.exe/jar/asar）、Task 15（Origin 403/放行）、窗口加载。
+- 下一步：用户双击 `desktop\release3\mewcode-0.1.0-setup.exe` 走向导（或直接跑 `win-unpacked\mewcode.exe --no-sandbox`），按 `checklist-m2.md` 验收；通过后勾 tasks-m2 剩余项并收尾。
 
 阶段 1 已完成（见下方历史）。
 
