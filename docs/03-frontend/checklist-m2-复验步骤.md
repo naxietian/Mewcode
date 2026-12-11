@@ -154,11 +154,14 @@ cd D:\develop\mewcode-java
 $java = "desktop\release23\win-unpacked\resources\runtime\bin\java.exe"
 $jar  = "desktop\release23\win-unpacked\resources\mewcode.jar"
 $env:MEWCODE_REMOTE_TOKEN = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
-Start-Process $java -ArgumentList "-Duser.home=$env:USERPROFILE","-jar","$jar","--remote=:18765" -WindowStyle Hidden
+$srv = Start-Process $java -ArgumentList "-Duser.home=$env:USERPROFILE","-jar","$jar","--remote=:18765" -WindowStyle Hidden -PassThru
 Start-Sleep -Seconds 3
+"backend pid = $($srv.Id)"
 (Invoke-WebRequest http://127.0.0.1:18765/healthz -UseBasicParsing).Content   # 期望 {"ok":true}
 "http://127.0.0.1:18765/?token=$env:MEWCODE_REMOTE_TOKEN"                    # 复制这行地址
 ```
+
+> 记下 `backend pid`。后面第 6 步用它精确关闭；如果关掉了这个 PowerShell 窗口，用第 6 步的兜底命令。
 
 1. 浏览器打开上一步打印的 `http://127.0.0.1:18765/?token=...`。地址栏里的 `?token=` 会自动消失（正常，已存进 localStorage）。
 2. `F12` → Console，执行 `localStorage.setItem('mantine-color-scheme-value','dark')` → 回车。
@@ -167,13 +170,21 @@ Start-Sleep -Seconds 3
 4. 地址栏改成 `http://127.0.0.1:18765/?theme=light`（令牌已在 localStorage，不用再带）→ 回车：
    页面应是**浅色**（白底深字），控制台核对 `document.documentElement.dataset.mantineColorScheme` 为 `"light"`。
 5. 地址栏改回 `http://127.0.0.1:18765/` → 回车：应变回**深色**（URL 参数优先，去掉后 localStorage 仍生效），控制台应为 `"dark"`。
-6. 收尾停后端：
+6. 收尾停后端：优先用第 0 步记下的 pid（`$srv` 还在同一个窗口里时直接可用）：
+
+```powershell
+Stop-Process -Id $srv.Id -Force
+```
+
+窗口已关、`$srv` 没了就用兜底（只杀命令行同时含 `mewcode.jar` 和 `18765` 的那个 java，不碰 IDE 等其它 java）：
 
 ```powershell
 Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
   Where-Object { $_.CommandLine -like '*mewcode.jar*' -and $_.CommandLine -like '*18765*' } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 ```
+
+> 停掉后端后，仍开着的页面会一直打印 `GET /events net::ERR_CONNECTION_REFUSED`、`WebSocket ... failed`——那是页面在自动重连，属正常现象，关掉标签页即可；要再验就重跑第 0 步。
 
 注意：localStorage 按「协议+主机+端口」隔离。如果你换了端口，第 4、5 步会回到「令牌无效或已过期」页——重新用带 `?token=` 的地址打开一次即可，主题测试本身不受影响。
 
