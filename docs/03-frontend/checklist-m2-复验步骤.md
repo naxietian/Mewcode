@@ -1,0 +1,238 @@
+# release20 手工复验步骤（逐条照着点）
+
+> 目标产物：`desktop\release20\`（分支 `main` @ `50662e1b`）。
+> 不要用 `release17` / `release19`，这两版没有本次三项修复。
+> 建议按顺序做：先做第 1 节（会重置配置），最后做第 12 节（安装/卸载）。
+
+## 0. 准备（1 分钟）
+
+```powershell
+cd D:\develop\mewcode-java
+
+# 关掉所有旧实例（只杀 mewcode 的 java，别误伤别的 Java 程序）
+Get-CimInstance Win32_Process -Filter "Name='mewcode.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
+  Where-Object { $_.CommandLine -like '*mewcode.jar*' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+# 备份现有配置，稍后第 1 节要移走它
+Copy-Item "$env:USERPROFILE\.mewcode\config.yaml" "$env:USERPROFILE\.mewcode\config.yaml.bak" -ErrorAction SilentlyContinue
+
+# 清空日志，方便掐时间
+Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force -ErrorAction SilentlyContinue
+```
+
+---
+
+## 1. AC-E11 首启设置窗（先做）
+
+1. 把配置移走：`Move-Item "$env:USERPROFILE\.mewcode\config.yaml" "$env:USERPROFILE\.mewcode\config.yaml.off" -ErrorAction SilentlyContinue`
+2. 双击 `desktop\release20\win-unpacked\启动-mewcode.cmd`
+3. **看**：先弹「配置模型服务」窗口（不是主窗口）。
+   - 此时系统若是浅色，设置窗应为**白底深字**；深色则为深底浅字（这是本次修复点）。
+4. 填 API Key；Base URL 默认 `https://api.deepseek.com/v1`；模型默认即可。
+5. 点「浏览…」→ 新建并选择 `D:\develop\mewcode-test`（任意空目录）。
+6. 点「保存并启动」。
+7. **看**：主窗口出现，标题是 `mewcode — mewcode-test`；顶部「已连接」；发一句「你好」，能收到回复。
+8. 确认写盘：`Get-Content "$env:USERPROFILE\.mewcode\config.yaml"` 里有 `api_key` 和刚才选的 `workspace`。
+
+**通过标准**：设置窗→保存→主窗能对话；设置窗颜色跟随系统。
+
+---
+
+## 2. AC-E1 冷启动 ≤5 秒
+
+1. 关掉主窗口（确认托盘也退出）。
+2. 清日志：`Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force`
+3. 运行并计时：
+
+```powershell
+$sw = [Diagnostics.Stopwatch]::StartNew()
+Start-Process "D:\develop\mewcode-java\desktop\release20\win-unpacked\启动-mewcode.cmd"
+while (-not (Select-String "$env:LOCALAPPDATA\mewcode-desktop\logs\main.log" -Pattern 'window shown' -Quiet -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 100 }
+$sw.Elapsed.TotalSeconds
+```
+
+4. **看**：数字 ≤5.0；窗口出现后能立刻输入。
+5. 后端自身耗时：`Select-String "$env:LOCALAPPDATA\mewcode-desktop\logs\backend.log" -Pattern 'Remote UI'`，日志时间戳与启动时间差应在 2 秒内。
+
+> 首次运行会被 Defender 扫，可能 6–8 秒；以第二次为准。
+
+---
+
+## 3. AC-E2 单实例
+
+1. 主窗口开着。
+2. 再双击一次 `启动-mewcode.cmd`。
+3. **看**：没有第二个窗口；任务管理器里 `mewcode.exe` 仍只有一个主进程组。
+4. 命令行复核：
+
+```powershell
+(Get-Process mewcode -ErrorAction SilentlyContinue | Measure-Object).Count
+```
+
+预期 1（Electron 会有一个主进程 + 若干 renderer，都叫 mewcode.exe，属于同一实例；看窗口数更直观）。
+
+---
+
+## 4. AC-E3 退出干净
+
+1. 关窗口（不是最小化）。
+2. 等 3 秒，执行：
+
+```powershell
+$port = (Select-String "$env:LOCALAPPDATA\mewcode-desktop\logs\backend.log" -Pattern 'Remote UI: http://127\.0\.0\.1:(\d+)').Matches.Groups[1].Value
+"port=$port"
+netstat -ano | findstr ":$port"
+Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -like '*mewcode.jar*' } | Select-Object ProcessId
+```
+
+3. **看**：`netstat` 无输出；java 列表为空。
+
+---
+
+## 5. 本次修复专项（重点）
+
+### 5.1 深色
+
+1. Windows 设置 → 个性化 → 颜色 → 选「深色」。
+2. 重启 mewcode。
+3. 依次打开：
+   - 主窗口（应是深色底）
+   - 菜单「文件 → 设置 API Key…」→ 设置窗**深色底**
+   - 菜单「后端 → 查看日志…」→ 日志窗**深色底**
+
+### 5.2 浅色
+
+1. 系统切「浅色」，重启 mewcode。
+2. 同样看三个窗口：
+   - 设置窗：**白底、深色字**，输入框白底、边框浅灰（不是黑底白字）
+   - 日志窗：**白底深字**
+   - 主窗：加载瞬间不应出现深色块
+
+### 5.3 `?theme=` 强制（浏览器）
+
+1. 先按第 9 节用 `java -jar` 起后端，拿到 `http://127.0.0.1:<port>/?token=...`。
+2. F12 → Console 执行：`localStorage.setItem('mantine-color-scheme-value','dark')`
+3. 地址后加 `&theme=light` 打开（即 `...?token=...&theme=light`）。
+4. **看**：页面是**浅色**（没有被 localStorage 的 dark 盖掉）。
+5. 去掉 `&theme=light` 刷新：应变回**深色**（说明 localStorage 仍生效、URL 优先）。
+
+### 5.4 首屏闪烁
+
+浅色模式下按 `Ctrl+R` 连刷 5 次：不应看到「先黑一下再变白」。
+
+### 5.5 设置窗并发（可选）
+
+快速连点两次「设置 API Key…」：只应出现**一个**设置窗，第二次是把已有窗口提到前面。
+
+---
+
+## 6. AC-E4 崩溃恢复
+
+1. 记下 java pid：
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -like '*mewcode.jar*' } | Select-Object ProcessId
+```
+
+2. `Stop-Process -Id <pid> -Force`（模拟后端崩溃）。
+3. **看**：主窗弹「后端已退出」；点「重启后端」后能继续发消息。
+4. 左栏点一条历史会话，消息还在。
+
+---
+
+## 7. AC-E5 免装 Java
+
+```powershell
+Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
+& "D:\develop\mewcode-java\desktop\release20\win-unpacked\启动-mewcode.cmd"
+```
+
+**看**：仍能启动并对话（用的是 `resources\runtime\bin\java.exe`）。
+日志里不应出现「找不到 java」。
+
+---
+
+## 8. AC-E6 菜单 / 托盘 / 日志
+
+1. 菜单「文件 → 打开项目…」选另一个目录 → 标题变化、会话列表切换；重启后记住该目录。
+2. 菜单「后端 → 查看日志…」→ 新窗口，内容可滚动、可选中复制。
+3. 托盘图标右键（本机可能不显示，见备注）：打开项目 / 查看日志 / 退出 三项可用。
+4. 托盘「退出」后复查第 4 节命令：无端口、无 java 残留。
+
+> 备注：这台机器的 Windows 通知区域不显示 Electron 托盘图标（对象创建成功，系统层吞掉）。此项按「代码创建成功、系统未显示」记录，不算失败。
+
+---
+
+## 9. AC-E7 同一产物浏览器回归
+
+```powershell
+cd D:\develop\mewcode-java
+java -jar build\libs\mewcode.jar --remote
+```
+
+1. 复制日志里的完整地址（带 token）到浏览器。
+2. 逐项做：发消息、触发一次工具调用、出现审批卡时点允许、点停止、`Ctrl+R` 刷新。
+3. **看**：与阶段 1 行为一致；刷新后已完成内容还在。
+
+---
+
+## 10. AC-E8 安全基线
+
+主窗 F12 → Console：
+
+```js
+typeof window.require   // 期望 "undefined"
+typeof process          // 期望 "undefined"
+fetch('http://<你的局域网IP>:<port>/healthz').then(r => r.status).catch(() => 'blocked')  // 期望 "blocked"
+```
+
+Network 面板点 `/`，看响应头含 `content-security-policy`。
+
+---
+
+## 11. AC-E9 未知事件不崩
+
+```powershell
+cd D:\develop\mewcode-java\frontend
+npx vitest run src/stores/reduce.test.ts
+```
+
+**看**：全绿；页面有异常时显示错误卡片而不是白屏。
+
+---
+
+## 12. AC-E10 安装 / 卸载（最后做）
+
+1. 双击 `desktop\release20\mewcode-0.1.0-setup.exe`。
+2. 安装目录保持默认（或选 D 盘）；装完从开始菜单/桌面快捷方式启动。
+3. **看**：能启动、能对话；安装目录下有 `resources\runtime\bin\java.exe` 和 `resources\mewcode.jar`。
+4. 控制面板卸载 → 卸载后任务管理器无 `mewcode.exe`/`mewcode.jar` 残留。
+
+> 本机已知：脚本静默安装 `/S` 会被安全软件拦（退出码 2），**手动点向导正常**；第一次点「下一步」若短暂未响应，等几秒或重试一次。
+
+---
+
+## 13. 结果记录（填完发我）
+
+| 项 | 结果（✅/❌） | 备注（❌ 时写看到什么） |
+|---|---|---|
+| AC-E11 首启设置 |  | 设置窗颜色： |
+| AC-E1 冷启动 |  | 秒数： |
+| AC-E2 单实例 |  |  |
+| AC-E3 退出干净 |  |  |
+| 5.1 深色三窗 |  |  |
+| 5.2 浅色三窗 |  |  |
+| 5.3 `?theme=` 强制 |  |  |
+| 5.4 首屏不闪 |  |  |
+| 5.5 设置窗并发 |  |  |
+| AC-E4 崩溃恢复 |  |  |
+| AC-E5 免装 Java |  |  |
+| AC-E6 菜单/托盘 |  |  |
+| AC-E7 浏览器回归 |  |  |
+| AC-E8 安全基线 |  |  |
+| AC-E9 未知事件 |  |  |
+| AC-E10 安装/卸载 |  |  |
+
+**卡住时抓这三样发我**：截图（或录屏）、`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log` 最后 30 行、`%LOCALAPPDATA%\mewcode-desktop\logs\main.log` 最后 30 行。
