@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, shell } from 'electron';
+import { BrowserWindow, nativeTheme, screen, shell } from 'electron';
 import { join } from 'node:path';
 import { appIconPath } from './assets';
 import type { WindowState } from './config';
@@ -22,7 +22,8 @@ export function createWindow(url: string, state: WindowState, deps: WindowDeps):
     minHeight: 600,
     // 先显示窗口再等页面：禁用 GPU 的环境里 ready-to-show 偶尔不触发，不能拿它当显示条件。
     show: true,
-    backgroundColor: '#1a1b1e',
+    // 加载期底色跟随系统/用户选的明暗，避免浅色模式下先闪一块深色底
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1a1b1e' : '#f8f9fa',
     title: 'mewcode',
     webPreferences: {
       preload: deps.preloadPath,

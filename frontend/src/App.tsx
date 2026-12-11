@@ -17,8 +17,12 @@ import { resolveColorScheme, theme } from './theme';
 import type { Answer } from './components/QuestionCard';
 import type { CommandsPayload } from './types/protocol';
 
-// 桌面壳用 nativeTheme 控制 prefers-color-scheme；浏览器可用 ?theme=light|dark 强制。
-const scheme = resolveColorScheme(new URLSearchParams(window.location.search).get('theme'));
+// 桌面壳用 nativeTheme 控制 prefers-color-scheme；浏览器可用 ?theme=light|dark 强制（压过 localStorage）。
+const requestedScheme = resolveColorScheme(new URLSearchParams(window.location.search).get('theme'));
+const schemeProps =
+  requestedScheme === 'auto'
+    ? ({ defaultColorScheme: 'auto' } as const)
+    : ({ forceColorScheme: requestedScheme } as const);
 
 export default function App() {
   const [seed] = useState(() => Number(new URLSearchParams(window.location.search).get('seed') ?? 0));
@@ -280,7 +284,7 @@ export default function App() {
 
   if (!token) {
     return (
-      <MantineProvider theme={theme} defaultColorScheme={scheme}>
+      <MantineProvider theme={theme} {...schemeProps}>
         <Box p="xl">
           <Text fw={700} mb="xs">
             mewcode web
@@ -295,7 +299,7 @@ export default function App() {
 
   if (link === 'unauthorized') {
     return (
-      <MantineProvider theme={theme} defaultColorScheme={scheme}>
+      <MantineProvider theme={theme} {...schemeProps}>
         <Box p="xl">
           <Text fw={700} mb="xs">
             令牌无效或已过期
@@ -316,7 +320,7 @@ export default function App() {
   }
 
   return (
-    <MantineProvider theme={theme} defaultColorScheme={scheme}>
+    <MantineProvider theme={theme} {...schemeProps}>
       <ErrorBoundary>
         <Shell
           link={link}

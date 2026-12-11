@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>mewcode</title>
+    <script>
+      // 首屏前先把明暗定下来，避免 Mantine 挂载前闪一帧深色底。
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search).get('theme');
+          var s = q === 'light' || q === 'dark' ? q : localStorage.getItem('mantine-color-scheme-value') || 'auto';
+          if (s === 'auto') s = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-mantine-color-scheme', s);
+        } catch (_) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

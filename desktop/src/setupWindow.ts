@@ -2,7 +2,7 @@
  * 首次启动 / 设置 API Key 的独立窗口。
  * 页面是内联 HTML（data: URL），只通过 preload 暴露的 mewcodeSetup 回传，不碰后端。
  */
-import { BrowserWindow, dialog, ipcMain, screen } from 'electron';
+import { BrowserWindow, dialog, ipcMain, nativeTheme, screen } from 'electron';
 import type { SetupValues } from './setup';
 
 function html(defaults: Partial<SetupValues>): string {
@@ -12,24 +12,29 @@ function html(defaults: Partial<SetupValues>): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>mewcode 设置</title>
 <style>
-  :root { color-scheme: dark; }
+  :root { color-scheme: light dark; --bg:#ffffff; --fg:#1f2328; --muted:#6b7280; --label:#374151;
+          --input-bg:#ffffff; --border:#d0d7de; --btn-bg:#f3f4f6; --err:#dc2626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161a; --fg:#e6e8eb; --muted:#9aa0a6; --label:#c8ccd0;
+            --input-bg:#1b1e23; --border:#33383f; --btn-bg:#23262b; --err:#f87171; }
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 22px 24px; background: #14161a; color: #e6e8eb;
+  body { margin: 0; padding: 22px 24px; background: var(--bg); color: var(--fg);
          font: 13px/1.6 "Microsoft YaHei UI", "Segoe UI", sans-serif; }
   h1 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
-  p.sub { margin: 0 0 16px; color: #9aa0a6; font-size: 12px; }
-  label { display: block; margin: 10px 0 4px; color: #c8ccd0; font-size: 12px; }
-  input, select { width: 100%; padding: 7px 9px; border: 1px solid #33383f; border-radius: 6px;
-          background: #1b1e23; color: #e6e8eb; font: inherit; outline: none; }
+  p.sub { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+  label { display: block; margin: 10px 0 4px; color: var(--label); font-size: 12px; }
+  input, select { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px;
+          background: var(--input-bg); color: var(--fg); font: inherit; outline: none; }
   input:focus, select:focus { border-color: #3b82f6; }
   .row { display: flex; gap: 8px; }
   .row > * { flex: 1; }
-  .hint { color: #8b9096; font-size: 11px; margin-top: 3px; }
-  .err { color: #f87171; font-size: 12px; min-height: 18px; margin-top: 10px; }
+  .hint { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .err { color: var(--err); font-size: 12px; min-height: 18px; margin-top: 10px; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-  button { padding: 7px 16px; border-radius: 6px; border: 1px solid #33383f;
-           background: #23262b; color: #e6e8eb; font: inherit; cursor: pointer; }
-  button.primary { background: #2563eb; border-color: #2563eb; }
+  button { padding: 7px 16px; border-radius: 6px; border: 1px solid var(--border);
+           background: var(--btn-bg); color: var(--fg); font: inherit; cursor: pointer; }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
 </style></head><body>
 <h1>配置模型服务</h1>
@@ -102,8 +107,30 @@ export interface SetupWindowOptions {
   onSave: (values: SetupValues) => Promise<{ ok: true } | { error: string }>;
 }
 
+/** 同一时刻只允许一个设置窗：重复调用聚焦已有窗口并复用同一个 Promise（避免 IPC channel 撞车）。 */
+let active: { win: BrowserWindow; promise: Promise<SetupValues | null> } | null = null;
+
 /** 打开设置窗并等待结果；取消/关闭返回 null。 */
 export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues | null> {
+  if (active) {
+    const { win } = active;
+    if (!win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+    return active.promise;
+  }
+  let winRef: BrowserWindow | null = null;
+  const promise = open(opts, (w) => {
+    winRef = w;
+  }).finally(() => {
+    active = null;
+  });
+  active = { win: winRef!, promise };
+  return promise;
+}
+
+function open(opts: SetupWindowOptions, onWin: (win: BrowserWindow) => void): Promise<SetupValues | null> {
   return new Promise((resolve) => {
     const area = screen.getPrimaryDisplay().workAreaSize;
     const win = new BrowserWindow({
@@ -115,7 +142,7 @@ export function showSetupWindow(opts: SetupWindowOptions): Promise<SetupValues |
       minimizable: false,
       maximizable: false,
       title: 'mewcode 设置',
-      backgroundColor: '#14161a',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#14161a' : '#ffffff',
       autoHideMenuBar: true,
       // 首启唯一 UI：不能依赖 ready-to-show（禁用 GPU 的机器上偶尔不触发），直接显示。
       show: true,

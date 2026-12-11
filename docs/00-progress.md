@@ -232,3 +232,13 @@
 - 现象：另一台电脑装 `release17`，第一次在「安装选项」页点下一步后窗口 "(未响应)"，强杀后重试一次正常完成。判定为**未签名 213MB 安装包首次运行时被杀软/Defender 全量扫描**造成的阻塞，不是脚本死锁（脚本里没有会阻塞的网络/驱动扫描逻辑，且重试即好）。
 - 安装明细：electron-builder 的 `installSection.nsh:6` 在非静默安装里强制 `SetDetailsPrint none`，解压阶段（`installApplicationFiles`）不输出任何行；`customInstall` 在解压之后才执行，所以明细区在进度条走完前是空的，完成后才打印「安装目录/快捷方式/完成」。要解压过程中逐文件滚动，只能改 `node_modules` 模板（NsisTarget 注入点），不值得。
 - 结论：改为在完成页显示信息（现状），不再追解压过程明细。
+
+### 2026-12-11 关账前 minor 修复与 release20
+
+第二轮评审遗留的三项观感/健壮性问题已修（用户要求修好再合并）：
+
+- **浅色底色**：`desktop/src/window.ts` 的加载底色按 `nativeTheme.shouldUseDarkColors` 取 `#f8f9fa`/`#1a1b1e`；`logWindow.ts`/`setupWindow.ts` 改为 CSS 变量 + `prefers-color-scheme`，浅色模式下不再是深色底。
+- **`?theme=` 强制**：`App.tsx` 解析到明确的 `light|dark` 时用 `forceColorScheme`（否则 `defaultColorScheme="auto"`），不再被 localStorage 旧值盖掉；`index.html` 在首屏渲染前按 URL/localStorage/系统偏好写入 `data-mantine-color-scheme`，消除闪烁。
+- **设置窗并发**：`setupWindow.ts` 用模块级 `active` 串行化，重复调用聚焦已有窗口并复用同一个 Promise，避免两个窗口抢 `setup:save`/`setup:pick-dir` 的 IPC channel。
+- 验证：desktop 35、frontend 80、`tsc` 0 错；jar 84,577,968B（含新 `index.html` 首屏脚本）；`release20` setup 213,694,436B、portable zip 264,548,291B；`accept-m2 -Release release20` PASS 6/6。
+- 提交后合并到 `main`（`--no-ff`），删除 `feat/m1-web`。
