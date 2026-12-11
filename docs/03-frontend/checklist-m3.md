@@ -1,0 +1,146 @@
+# 阶段 3 验收清单（checklist-m3）
+
+> 配套 [spec-visual-v1.md](spec-visual-v1.md) 的 F8/F1/N2 与 [plan-m3-experience.md](plan-m3-experience.md)。
+> 自动项由 `scripts/accept-m3.ps1` 覆盖；手工项按下面编号逐条做，**每条都给了可直接粘贴的话术**。
+> 结果直接填最后一节表格；❌ 的项附截图 + 日志。
+
+## 0. 自动验收
+
+```powershell
+cd D:\develop\mewcode-java
+pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release24
+```
+
+期望：`PASS 4/4`
+1. 历史：seed 会话 → `GET /sessions` 含 id → activate → history 事件数正确
+2. 流式：`ToolOutputTest` + `StreamingExecutorTest` + `BashToolTest` 绿
+3. 启动器：`launcher.test.ts` 绿，产物 zip 内含 `启动-mewcode.cmd`
+4. 回归：`gradlew test`、前端 `vitest`、desktop `vitest` 全绿
+
+---
+
+## AC-M3-1 重启不丢（历史持久化）
+
+**准备**：用打包版 `release24\win-unpacked\启动-mewcode.cmd` 启动，确认工作区是 `D:\develop\mewcode-test`（或任意固定目录）。
+
+**发给 AI 的话（第 1 轮）**：
+```
+记住三个词：苹果、香蕉、橘子。只回复“记住了”。
+```
+**再发**：
+```
+第二个词是什么？只回答词本身。
+```
+
+**操作**：
+1. 记下左侧会话标题（应为“记住三个词…”）。
+2. 完全退出应用（关窗口；托盘也退出）。
+3. 重新双击 `启动-mewcode.cmd`。
+
+**看**：
+- 侧栏仍列出刚才那条会话（标题、时间、条数）；
+- 点开它 → 两轮问答都在，助手回答是“香蕉”；
+- 新建一个会话 → 发一句话 → 再切回旧会话 → 两条不串。
+
+**通过标准**：重启后会话可见、可打开、内容完整、互不串流。
+
+---
+
+## AC-M3-2 工具输出流式（长命令不“假死”）
+
+**发给 AI 的话**：
+```
+用 Bash 工具执行下面这条命令，timeout 用 30 秒：
+for i in $(seq 1 10); do echo "line $i"; sleep 1; done
+执行时不要做别的事。
+```
+
+**看**：
+- 工具卡出现后，**执行过程中**每隔约 1 秒多出一行 `line N`（不是等 10 秒后一次性出现）；
+- 卡片状态从“执行中”变“完成”，耗时约 10 秒；
+- 结束后输出完整包含 `line 1`…`line 10`，没有乱码/重复。
+
+**通过标准**：执行中途能看到增量；终态输出完整。
+
+---
+
+## AC-M3-3 超时能真正中断（本次修的旧 bug）
+
+**发给 AI 的话**：
+```
+用 Bash 工具执行：sleep 300
+timeout 参数设为 3 秒。
+```
+
+**看**：
+- 约 3–5 秒内工具卡变**失败**，错误文本含 `timed out after 3s`；
+- 界面不卡死，可以立刻继续发下一条消息；
+- 任务管理器里没有残留的 `sleep`/`bash` 子进程（可选核对）。
+
+**通过标准**：3–5 秒返回超时错误，应用仍可交互。
+
+---
+
+## AC-M3-4 启动器沙箱降级
+
+**4.1 正常机器（应直接成功，不降级）**
+```powershell
+cd D:\develop\mewcode-java\desktop\release24\win-unpacked
+.\启动-mewcode.cmd
+```
+**看**：窗口正常出现；`main.log` 里没有 `--no-sandbox` 相关重试。
+
+**4.2 强制降级（模拟 0x80000003）**
+```powershell
+$env:MEWCODE_FORCE_SANDBOX_FAIL = "1"
+cd D:\develop\mewcode-java\desktop\release24\win-unpacked
+.\启动-mewcode.cmd
+Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
+```
+**看**：窗口仍能出现（说明走了 `--no-sandbox` 分支）；启动器退出码为 0；控制台无中文乱码。
+
+**4.3 正常关窗**
+关闭窗口后：启动器退出码 0，不触发二次启动（任务管理器只有一个 `mewcode.exe` 实例组）。
+
+**通过标准**：正常路径不降级；失败路径自动降级；不重复拉起。
+
+---
+
+## AC-M3-5 会话导出
+
+**准备**：在 AC-M3-2 的会话里点标题栏「导出」。
+
+**看**：
+1. 浏览器/壳里下载 `<标题>-YYYYMMDD-HHmm.md`；
+2. 打开文件：有 `# 标题`、用户消息、助手回答、`### 工具 Bash（成功）` 段、输出内容；
+3. 若会话含审批，含“审批：允许/拒绝”结论；
+4. 用 Typora/VS Code 打开不破版（代码围栏正常）。
+
+**通过标准**：文件可读、结构完整、中文不乱码。
+
+---
+
+## AC-M3-6 回归（阶段 1/2 不倒退）
+
+```powershell
+pwsh -NoProfile -File scripts/accept-m1.ps1
+pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release24
+```
+
+**看**：两个脚本都 PASS；打包版仍能冷启动 ≤5s、单实例、退出无残留。
+
+---
+
+## 结果记录（填完发我）
+
+| 项 | 结果（✅/❌） | 备注（❌ 写看到什么） |
+|---|---|---|
+| 0 自动验收 |  | PASS x/4 |
+| AC-M3-1 重启不丢 |  |  |
+| AC-M3-2 流式输出 |  |  |
+| AC-M3-3 超时中断 |  |  |
+| AC-M3-4 启动器降级 |  | 4.1/4.2/4.3 分别： |
+| AC-M3-5 导出 |  |  |
+| AC-M3-6 回归 |  |  |
+
+**卡住时抓三样**：截图/录屏、`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log` 末 30 行、`main.log` 末 30 行（userData 被重定向时在程序目录旁，见 `checklist-m2-复验步骤.md` 的说明）。

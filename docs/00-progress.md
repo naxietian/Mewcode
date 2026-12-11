@@ -19,24 +19,19 @@
 
 ## 当前阶段
 
-阶段 2（Electron 壳）**代码全部落地，Task 1–16 + 验收反馈两项已实现**（2026-12-10）：
-- Task 7–12 主进程：窗口/外链、单实例、菜单/托盘、项目选择 IPC、preload 安全面、崩溃弹窗+后端重启；`desktop` 24 tests 绿、`tsc --noEmit` 0 错。
-- **打包链路已打通并在本会话实测到页面加载**（`release3\win-unpacked`，带 `--no-sandbox` + `MEWCODE_PROJECT`）：
-  - `main.log`：`ready` → `window created` → `page loaded`（启动到窗口约 70s，因 MCP 冷启动 60s 超时；已把等待上限调到 150s）。
-  - 产物 `release3\`：`mewcode-0.1.0-setup.exe`（213.7 MB 向导包，快捷方式已带 `--no-sandbox`）+ `win-unpacked\`（绿色版）。
-- **冷启动已修**：`RemoteServer.run()` 把 `initMcpServers()` 放到虚拟线程（端口先绑）；JDK 21 实测 jar `--remote=:18999` 从启动到 `/healthz` 200 = **1374ms**，窗口目标 ≤5s 达标。`waitHealthy` 上限 45s。
-- **首启向导**：没有任何 provider 配置时弹独立设置窗（API Key / Base URL / 模型 / 协议 / 工作区），保存到 `~/.mewcode/config.yaml` 后直接起后端；工作区默认 `%USERPROFILE%\mewcode-workspace`，不再要求项目目录自带 config.yaml。菜单「文件 → 设置 API Key…」可重开。实现：`desktop/src/setup.ts`、`setupWindow.ts`、`setup-preload.ts`，`setup.test.ts` 7 条。
-- 产物在 `desktop\release2\`：`mewcode-0.1.0-setup.exe`（213.7 MB 向导包）+ `mewcode-0.1.0-portable.zip`（264.7 MB，解压双击 `启动-mewcode.cmd`）。打包版带 `MEWCODE_PROJECT` 冒烟 15s 存活、无配置错误。
-- 打包必须带的环境（否则失败）：`TEMP/TMP` 指到存在的目录；`ELECTRON_MIRROR` 指 npmmirror；`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE` 指 `desktop\.cache\`（默认 `%LOCALAPPDATA%\electron-builder` 在本机 ACL 拒绝）；`win.signAndEditExecutable: false`（跳过无签名 rcedit）。
-- **手工待验**（本会话 shell 起不了交互式 GUI、安装向导不能静默装）：Task 8/9/11/12 的窗口行为、Task 14 安装/卸载向导、Task 16 AC-E1–E11（E11=首启填 Key）。自动已验：Task 13（`7za l` 安装包含 java.exe/jar/asar）、Task 15（Origin 403/放行）、窗口加载、jar 1.4s 绑定。
-- 安装包在本机会报 `NSIS Error: Error writing temporary file`：NSIS 先把自己解压到 `%TEMP%`，而本机 `%TEMP%` 不可写。绕法：双击 `desktop\release3\安装-双击这个.cmd`（把 `TEMP/TMP` 指到 `release3\.nsis-tmp` 再启动 setup），已实测能看到安装向导。
-- 免安装兜底：`desktop\release2\mewcode-0.1.0-portable.zip`（解压后双击 `启动-mewcode.cmd`，自动带 `--no-sandbox`，首启弹填 Key 向导）。
-- 安装路径不要选不存在的自定义目录（实测 `D:\mewcode测试安装地址` 报 `不能打开要写入的文件: ...Uninstall mewcode.exe`）；用默认 `%LOCALAPPDATA%\Programs\mewcode` 最稳。
-- 下一步：用户装好/解压便携版后按 `checklist-m2.md` 走 AC-E1–E10；哪条挂按编号修。
+阶段 2 **已关账**（2026-12-11，交付 `desktop/release23/`）：用户独立复验 AC-E1–E11 + 专项 5.1–5.5 全过；`accept-m2` PASS 7/7；desktop 38 项、前端 80 项、后端全绿。
+- 交付物：`release23\mewcode-0.1.0-setup.exe`（213,695,121B）、`release23\mewcode-0.1.0-portable.zip`（264,556,306B）、`win-unpacked\启动-mewcode.cmd`。
+- 分支只剩 `main`（`564f4fb2`）；阶段 1/2 文档已归档，`tasks-m2` 全部 ☑。
+- 遗留仅两项环境问题（托盘图标本机不显示、`%LOCALAPPDATA%` ACL 导致 userData 重定向），均有兜底，不阻塞。
+
+阶段 3 **计划已写，待审批**（2026-12-11）：
+- 范围（用户拍板）：历史持久化、工具输出流式、启动器沙箱降级、会话导出；PTY 终端/待办面板/多窗口留 m4。
+- 文档：`docs/03-frontend/plan-m3-experience.md`、`tasks-m3.md`、`checklist-m3.md`。
+- 关键设计：`ToolOutput` 线程上下文 + `StreamingExecutor` 接 `tool_output_chunk`；`BashTool` 改泵线程并修「`readAllBytes` 在 `waitFor` 前」的超时 bug；`.cmd` 启动器按退出码 `0x80000003/0xC0000005` 降级 `--no-sandbox`；导出走 `Blob`，不新增 IPC。
+- 批准后从 `tasks-m3` T1 开始。
 
 阶段 1 已完成（见下方历史）。
 
-- 分支 `feat/m2-electron`（从 `feat/m1-web` 切出，最新提交 `de15e9be`），阶段 2 文档已批准。
 - **已知环境限制（必须遵守，用户 2026-12-09 明确要求写进文档）**：
   1. `C:\Users\Lenovo\AppData\Roaming\mewcode-desktop` 的所有者是 `BUILTIN\Administrators`，ACL 授权表里 `CodexSandboxUsers` 只有 `(RX)`；普通权限进程在这个目录创建 Chromium 单实例锁文件失败（`Lock file can not be created! Error code: 5`），窗口起不来。**已由 userData 重定向解决（见下条），无需管理员**。
   2. 因此用户数据目录不再用 Roaming：`pickUserDataRoot()` 先探测 `%LOCALAPPDATA%\mewcode-desktop` 可写性，不可写退 `%TEMP%\mewcode-desktop-data`（`de9f33c7`）；日志写到 `userData\logs`，另在 `%TEMP%\mewcode-desktop-boot.log` 双写启动记录。**2026-12-10 普通权限实测通过**：打包版窗口创建 + 页面加载成功（`--no-sandbox` + `MEWCODE_PROJECT`），**不再需要管理员运行**。
@@ -44,12 +39,8 @@
   4. 反复试错会留下后端 `java.exe` 孤儿进程并争抢会话库，拖慢冷启动；启动前清理或退出时确保回收。
   5. 本机 Electron 38 的 Chromium 沙箱起不来（`GPU process launch failed: error_code=18` → `FATAL GPU process isn't usable`，退出码 `-2147483645`=0x80000003）；**最小 hello-world 同样复现**，与业务代码无关。绕法：真实命令行带 `--no-sandbox`（已写进 `desktop/package.json` 的 `dev` 脚本）。
   6. `ELECTRON_RUN_AS_NODE=1` 若从宿主环境继承会让 `electron .` 退化为纯 Node（`app` undefined）秒退；`desktop/scripts/dev.js` 已 delete 该变量，正常终端无此问题。
-- 沙箱 shell 起不了 GUI（Electron 进程立即退出、`--version` 无输出），因此我在本会话用 `--no-sandbox` + `MEWCODE_PROJECT` 直接跑 `win-unpacked\mewcode.exe` 验证到 `page loaded`；托盘/单实例/安装向导这类交互仍由用户桌面验收（`start-dev.cmd` 或快捷方式，无需管理员）。
-- 本分叉（2026-12-09）只负责验证界面可用性，已收尾；后续 Task 7–16 由主对话继续，读本文件即可接续。
-- Electron 二进制下载需镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（GitHub 直连 ECONNRESET，已实测）。
+- Electron 二进制下载需镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（GitHub 直连 ECONNRESET，已实测；Electron 38.8.6 已装）。
 
-- 分支 `feat/m1-web`，Task 1–32 全部提交，工作区干净。
-- 阶段 2 文档：`docs/03-frontend/plan-m2-electron.md`、`tasks-m2.md`、`checklist-m2.md`（待批）。
 - 2026-12-09 第六轮修复（AC5/AC6 复测）：① WS 上行帧漏了 `data` 层，`ask_user_response` 从未进入后端处理（按钮灰但模型收不到）→ 改为 `{type, data:{id, answers}}`，真实服务冒烟确认 `tool_result` 收到答案、模型继续；② OpenAI 兼容流 usage-only chunk 在 finish chunk 之后，`Agent` 见 0 值 `StreamEnd` 就退出导致用量恒 0 → 客户端暂存 stopReason、等 usage/`[DONE]` 合成唯一 StreamEnd，冒烟 `inputTokens=6295/outputTokens=3`。
 - `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-09 15:43，最新一轮）：前端 **79** passed、1000 块渲染 772ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=40 latest=40。
 - 三轮修复的真问题：
