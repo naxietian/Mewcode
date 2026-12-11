@@ -75,7 +75,7 @@ Remove-Item "$logs\*" -Recurse -Force -ErrorAction SilentlyContinue
 
 ---
 
-## 2. AC-E1 冷启动 ≤5 秒
+## 2. AC-E1 冷启动 ≤5 秒（过）
 
 1. 关掉主窗口（确认托盘也退出）。
 2. 清日志：`Remove-Item "$logs\*" -Recurse -Force`
@@ -95,7 +95,7 @@ $sw.Elapsed.TotalSeconds
 
 ---
 
-## 3. AC-E2 单实例
+## 3. AC-E2 单实例（过）
 
 1. 主窗口开着。
 2. 再双击一次 `启动-mewcode.cmd`。
@@ -110,7 +110,7 @@ $sw.Elapsed.TotalSeconds
 
 ---
 
-## 4. AC-E3 退出干净
+## 4. AC-E3 退出干净（过）
 
 1. 关窗口（不是最小化）。
 2. 等 3 秒，执行：
@@ -126,7 +126,7 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.Comm
 
 ---
 
-## 5. 本次修复专项（重点）
+## 5. 本次修复专项（重点）（过）
 
 ### 5.1 深色
 
@@ -147,11 +147,35 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.Comm
 
 ### 5.3 `?theme=` 强制（浏览器）
 
-1. 先按第 9 节用 `java -jar` 起后端，拿到 `http://127.0.0.1:<port>/?token=...`。
-2. F12 → Console 执行：`localStorage.setItem('mantine-color-scheme-value','dark')`
-3. 地址后加 `&theme=light` 打开（即 `...?token=...&theme=light`）。
-4. **看**：页面是**浅色**（没有被 localStorage 的 dark 盖掉）。
-5. 去掉 `&theme=light` 刷新：应变回**深色**（说明 localStorage 仍生效、URL 优先）。
+不用第 9 节的开发构建，直接用打包产物自带的 JRE 起后端（就是 AC-E7 要验的同一份产物）。PowerShell 粘贴：
+
+```powershell
+cd D:\develop\mewcode-java
+$java = "desktop\release23\win-unpacked\resources\runtime\bin\java.exe"
+$jar  = "desktop\release23\win-unpacked\resources\mewcode.jar"
+$env:MEWCODE_REMOTE_TOKEN = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
+Start-Process $java -ArgumentList "-Duser.home=$env:USERPROFILE","-jar","$jar","--remote=:18765" -WindowStyle Hidden
+Start-Sleep -Seconds 3
+(Invoke-WebRequest http://127.0.0.1:18765/healthz -UseBasicParsing).Content   # 期望 {"ok":true}
+"http://127.0.0.1:18765/?token=$env:MEWCODE_REMOTE_TOKEN"                    # 复制这行地址
+```
+
+1. 浏览器打开上一步打印的 `http://127.0.0.1:18765/?token=...`。地址栏里的 `?token=` 会自动消失（正常，已存进 localStorage）。
+2. `F12` → Console，执行 `localStorage.setItem('mantine-color-scheme-value','dark')` → 回车。
+3. 按 `Ctrl+R` 刷新：页面应变成**深色**（证明 localStorage 生效）。
+   控制台核对：`document.documentElement.dataset.mantineColorScheme` 应为 `"dark"`。
+4. 地址栏改成 `http://127.0.0.1:18765/?theme=light`（令牌已在 localStorage，不用再带）→ 回车：
+   页面应是**浅色**（白底深字），控制台核对 `document.documentElement.dataset.mantineColorScheme` 为 `"light"`。
+5. 地址栏改回 `http://127.0.0.1:18765/` → 回车：应变回**深色**（URL 参数优先，去掉后 localStorage 仍生效），控制台应为 `"dark"`。
+6. 收尾停后端：
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
+  Where-Object { $_.CommandLine -like '*mewcode.jar*' -and $_.CommandLine -like '*18765*' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+```
+
+注意：localStorage 按「协议+主机+端口」隔离。如果你换了端口，第 4、5 步会回到「令牌无效或已过期」页——重新用带 `?token=` 的地址打开一次即可，主题测试本身不受影响。
 
 ### 5.4 首屏闪烁
 
@@ -271,5 +295,4 @@ npx vitest run src/stores/reduce.test.ts
 | AC-E10 安装/卸载 |  |  |
 
 **卡住时抓这三样发我**：截图（或录屏）、`$logs\backend.log` 最后 30 行、`$logs\main.log` 最后 30 行。
-
 
