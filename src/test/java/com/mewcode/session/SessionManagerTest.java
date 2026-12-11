@@ -15,6 +15,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -255,5 +257,42 @@ class SessionManagerTest {
         // 工具结果：is_error 为 false 时省略
         assertTrue(lines.get(1).contains("\"tool_results\""), lines.get(1));
         assertFalse(lines.get(1).contains("is_error"), "is_error=false 应省略: " + lines.get(1));
+    }
+
+    @Test
+    void listSessionsUsesFirstUserMessageAndSortsNewestFirst() throws Exception {
+        String workDir = dir.toString();
+        String older = "20260101-100000-aaaa";
+        String newer = "20260101-110000-bbbb";
+        SessionManager.saveMessage(workDir, older, "user", "旧会话的问题");
+        SessionManager.saveMessage(workDir, older, "assistant", "旧回答");
+        SessionManager.saveMessage(workDir, newer, "user", "新会话的问题");
+        SessionManager.saveMessage(workDir, newer, "assistant", "新回答");
+        SessionManager.saveMessage(workDir, newer, "user", "追问");
+
+        Path base = dir.resolve(".mewcode/sessions");
+        Files.setLastModifiedTime(base.resolve(older + ".jsonl"), FileTime.from(Instant.parse("2026-01-01T02:00:00Z")));
+        Files.setLastModifiedTime(base.resolve(newer + ".jsonl"), FileTime.from(Instant.parse("2026-01-01T03:00:00Z")));
+
+        var sessions = SessionManager.listSessions(workDir);
+
+        assertEquals(2, sessions.size());
+        var first = sessions.get(0);
+        assertEquals(newer, first.id());
+        assertEquals("新会话的问题", first.firstMessage());
+        assertEquals(3, first.messageCount());
+        assertEquals(Instant.parse("2026-01-01T03:00:00Z"), first.modTime());
+        assertEquals(older, sessions.get(1).id());
+        assertEquals(2, sessions.get(1).messageCount());
+    }
+
+    @Test
+    void listSessionsOmitsFilesWithoutAnyMessage() throws Exception {
+        Path base = dir.resolve(".mewcode/sessions");
+        Files.createDirectories(base);
+        Files.writeString(base.resolve("20260101-000000-empty.jsonl"), "");
+        Files.writeString(base.resolve("20260101-000001-blank.jsonl"), "\n\n");
+
+        assertTrue(SessionManager.listSessions(dir.toString()).isEmpty());
     }
 }

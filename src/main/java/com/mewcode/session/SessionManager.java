@@ -464,7 +464,7 @@ public class SessionManager {
                                  .map(SessionMessage::content)
                                  .findFirst()
                                  .orElse("");
-                         sessions.add(new SessionInfo(id, first, msgs.size(),
+                         if (!msgs.isEmpty()) sessions.add(new SessionInfo(id, first, msgs.size(),
                                  fileSize, branch, modTime));
                      } catch (IOException ignored) {
                          // skip this file
