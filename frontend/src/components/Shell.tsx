@@ -26,6 +26,7 @@ export function Shell(props: {
   children: ReactNode;
   footer?: ReactNode;
   onNewSession?: () => void;
+  onExport?: () => void;
 }) {
   const sessions = useSessionStore((s) => s.sessions);
   const currentId = useSessionStore((s) => s.currentId);
@@ -36,9 +37,16 @@ export function Shell(props: {
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
           <Text fw={700}>mewcode</Text>
-          <Badge color={props.link === 'online' ? 'teal' : props.link === 'reconnecting' ? 'yellow' : 'gray'} variant="light">
-            {statusLabel(props.link)}
-          </Badge>
+          <Group gap="xs">
+            {props.onExport && (
+              <Button size="compact-xs" variant="subtle" data-testid="export-session" onClick={() => props.onExport?.()}>
+                导出
+              </Button>
+            )}
+            <Badge color={props.link === 'online' ? 'teal' : props.link === 'reconnecting' ? 'yellow' : 'gray'} variant="light">
+              {statusLabel(props.link)}
+            </Badge>
+          </Group>
         </Group>
       </AppShell.Header>
 

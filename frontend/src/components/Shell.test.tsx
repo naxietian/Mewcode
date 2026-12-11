@@ -51,6 +51,19 @@ describe('Shell（三栏骨架）', () => {
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
+  it('导出按钮回调到装配层', () => {
+    const onExport = vi.fn();
+    render(
+      <MantineProvider>
+        <Shell link="online" onExport={onExport}>
+          <div>时间线</div>
+        </Shell>
+      </MantineProvider>,
+    );
+    fireEvent.click(screen.getByTestId('export-session'));
+    expect(onExport).toHaveBeenCalledTimes(1);
+  });
+
   it('侧栏不再有压测按钮（按用户要求在 AC8 后移除）', () => {
     render(
       <MantineProvider>

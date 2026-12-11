@@ -10,6 +10,8 @@ import { Connection } from './lib/connection';
 import { createApi, ApiError } from './lib/api';
 import { readToken, stripToken } from './lib/token';
 import { decide, type Decision } from './lib/approval';
+import { sessionToMarkdown } from './export/markdown';
+import { downloadMarkdown, exportFilename } from './export/download';
 import { useSessionStore } from './stores/session';
 import { useStreamStore } from './stores/stream';
 import { useUiStore } from './stores/ui';
@@ -36,6 +38,7 @@ export default function App() {
   const [banner, setBanner] = useState<string | null>(null);
 
   const currentId = useSessionStore((s) => s.currentId);
+  const sessions = useSessionStore((s) => s.sessions);
   const setSessions = useSessionStore((s) => s.setSessions);
   const setCurrent = useSessionStore((s) => s.setCurrent);
   const blocks = useStreamStore((s) => s.blocks);
@@ -319,12 +322,21 @@ export default function App() {
     );
   }
 
+  const handleExport = () => {
+    const title = sessions.find((s) => s.sessionId === currentId)?.title;
+    downloadMarkdown(
+      exportFilename(title),
+      sessionToMarkdown(blocks, { title, exportedAt: new Date(), decisions }),
+    );
+  };
+
   return (
     <MantineProvider theme={theme} {...schemeProps}>
       <ErrorBoundary>
         <Shell
           link={link}
           onNewSession={() => void handleNewSession()}
+          onExport={handleExport}
           footer={
             <>
               <StatusBar sessionId={currentId} blocks={blocks.length} usage={usage} />
