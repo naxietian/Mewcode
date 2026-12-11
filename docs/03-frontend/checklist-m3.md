@@ -17,6 +17,9 @@ pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release24
 3. 启动器：`launcher.test.ts` 绿，产物 zip 内含 `启动-mewcode.cmd`
 4. 回归：`gradlew test`、前端 `vitest`、desktop `vitest` 全绿
 
+> 2026-12-11 实跑（`release24`）：`PASS 4/4`；`accept-m1` 7/7；`accept-m2` PASS；前端 92 项、desktop 40 项、后端全量绿。
+> 手工项 AC-M3-1…5 需要你在打包版上做，步骤见下。
+
 ---
 
 ## AC-M3-1 重启不丢（历史持久化）

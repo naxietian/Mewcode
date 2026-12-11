@@ -29,7 +29,9 @@
 - 文档：`docs/03-frontend/plan-m3-experience.md`、`tasks-m3.md`、`checklist-m3.md`。
 - 关键设计：`ToolOutput` 线程上下文 + `StreamingExecutor` 接 `tool_output_chunk`；`BashTool` 改泵线程并修「`readAllBytes` 在 `waitFor` 前」的超时 bug；`.cmd` 启动器按退出码 `0x80000003/0xC0000005` 降级 `--no-sandbox`；导出走 `Blob`，不新增 IPC。
 - 批准后从 `tasks-m3` T1 开始。
-- 进度：T1 ✅ 列表口径（`3d27be14`）；T2 ✅ `accept-m3` 历史回放步骤（步骤 1 PASS，`events=2`）。下一步 T3（前端旧会话打开）。
+- 进度：T1–T14 全部完成（2026-12-11）。自动验收 `accept-m3` PASS 4/4；回归 `accept-m1` 7/7、`accept-m2 -Release release24` PASS；前端 92、desktop 40、后端全绿。
+- 交付物：`desktop/release24/`（setup 213,699,485B、portable zip 259,955,827B、`win-unpacked\启动-mewcode.cmd` 621B）。
+- **下一步**：用户按 `checklist-m3.md` 做手工 AC-M3-1…5（重启不丢、慢工具流式、超时中断、启动器降级、导出）；结果回填后关账，合并/删分支按需。
 
 阶段 1 已完成（见下方历史）。
 

@@ -114,6 +114,15 @@ POST /messages
 - `GET /sessions/{id}/messages` → 本进程缓冲的历史事件（与 SSE 同结构、带 `seq`，可直接 `apply` 回放）；额外带 `settledPermissions`（id → `allow`/`deny`）与 `settledQuestions`（id → `answered`），供前端把刷新前的旧审批/追问卡置灰。
 - `POST /sessions` → 新建会话 `{ "sessionId": "…", "seq": 0 }`；执行中返回 409 `busy`。
 - `POST /sessions/{id}/activate` → 切到该会话并回放历史 `{ "sessionId": "…", "seq": n }`；执行中 409 `busy`，会话不存在 404 `unknown_session`。切换后下行会先发 `commands`、`connected`，再发 `replay_user` / `replay_assistant`（v1 工具块不回放）。
+- **存储来源**：列表与 activate 都读项目目录下 `.mewcode/sessions/<id>.jsonl`（每行一条消息；空文件/坏行跳过，不占列表）。远程服务只读这份文件，写入仍由 Agent 落盘。
+- activate 会把磁盘消息转成 `replay_user` / `replay_assistant` 以及工具 `tool_use` / `tool_result` 帧灌入当前会话总线，因此 `GET .../messages` 返回的是"激活后的缓冲"，与 SSE 同构。
+
+### 5.3.1 工具输出流（`tool_output_chunk`）
+
+- 数据：`{ "toolId": "...", "chunk": "...", "stream": "stdout" }`；`stream` 目前只有 `stdout`（Bash 合并了 stderr）。
+- 时机：工具执行期间增量下发，约 100 ms 一批、单块 ≤4 KB；**保证先于同一 `toolId` 的 `tool_result`**。
+- 上限：单次工具累计 256 KB，超出后不再发增量，最终输出以 `tool_result` 为准（不截断语义由工具自己负责）。
+- 前端：执行中把增量追加到工具卡（`outputStream`），`tool_result` 到达后显示终态（`output`）。
 
 ### 5.4 通用
 
