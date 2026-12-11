@@ -7,8 +7,8 @@
 
 | # | 任务 | 文件（建/改） | 验证 | 状态 |
 |---|---|---|---|---|
-| 1 | 会话列表口径：标题/更新时间/消息数来自磁盘 | `SessionManager.listSessions`、`src/test/java/com/mewcode/session/SessionManagerTest.java` | 单测：两条会话按 mtime 倒序；标题取首条 user；空文件不出现 | ☐ |
-| 2 | 跨重启回放链路（自动） | `scripts/accept-m3.ps1`（步骤 2）、临时项目 `.mewcode/sessions/*.jsonl` | 脚本：seed 2 条消息 → 起 jar → `GET /sessions` 含该 id → `POST activate` 200 → `GET .../messages` 事件数 ≥2 | ☐ |
+| 1 | 会话列表口径：标题/更新时间/消息数来自磁盘 | `SessionManager.listSessions`、`src/test/java/com/mewcode/session/SessionManagerTest.java` | 单测：两条会话按 mtime 倒序；标题取首条 user；空文件不出现 | ☑（`3d27be14`；空文件已排除） |
+| 2 | 跨重启回放链路（自动） | `scripts/accept-m3.ps1`（步骤 2）、临时项目 `.mewcode/sessions/*.jsonl` | 脚本：seed 2 条消息 → 起 jar → `GET /sessions` 含该 id → `POST activate` 200 → `GET .../messages` 事件数 ≥2 | ☑（步骤 1 PASS：列表 `sessionId/title/messageCount`、activate、回放 events=2） |
 | 3 | 前端：重启后点开旧会话 | `frontend/src/components/Shell.test.tsx`（如缺）、手工 | 单测：sessions 列表渲染旧会话并可点；手工见 AC-M3-1 | ☐ |
 | 4 | `ToolOutput` 线程上下文 | `src/main/java/com/mewcode/tool/ToolOutput.java`、`ToolOutputTest` | 单测：install 后 emit 收到；clear 后丢弃；无 sink 不抛 | ☐ |
 | 5 | Executor 接线 `tool_output_chunk` | `StreamingExecutor.java`、`StreamingExecutorTest` | 单测：假工具 emit 2 块 → 事件序列 chunk,chunk,result；拒绝路径无 chunk | ☐ |

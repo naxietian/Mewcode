@@ -29,6 +29,7 @@
 - 文档：`docs/03-frontend/plan-m3-experience.md`、`tasks-m3.md`、`checklist-m3.md`。
 - 关键设计：`ToolOutput` 线程上下文 + `StreamingExecutor` 接 `tool_output_chunk`；`BashTool` 改泵线程并修「`readAllBytes` 在 `waitFor` 前」的超时 bug；`.cmd` 启动器按退出码 `0x80000003/0xC0000005` 降级 `--no-sandbox`；导出走 `Blob`，不新增 IPC。
 - 批准后从 `tasks-m3` T1 开始。
+- 进度：T1 ✅ 列表口径（`3d27be14`）；T2 ✅ `accept-m3` 历史回放步骤（步骤 1 PASS，`events=2`）。下一步 T3（前端旧会话打开）。
 
 阶段 1 已完成（见下方历史）。
 
