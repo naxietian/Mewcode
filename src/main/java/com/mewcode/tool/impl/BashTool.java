@@ -9,6 +9,7 @@ import com.mewcode.sandbox.Sandbox;
 import com.mewcode.sandbox.SandboxConfig;
 import com.mewcode.tool.Tool;
 import com.mewcode.tool.ToolCategory;
+import com.mewcode.tool.ToolOutput;
 import com.mewcode.tool.ToolResult;
 
 import java.io.IOException;
@@ -158,18 +159,20 @@ public class BashTool implements Tool {
 
             Process process = pb.start();
 
-            // 合并流后只需读取 getInputStream()
-            String output;
-            try (InputStream stream = process.getInputStream()) {
-                output = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            }
+            // 合并流后只需读取 getInputStream()。读取放到泵线程：命令挂死时 waitFor 超时才能生效，
+            // 同时把增量通过 ToolOutput 上报（tool_output_chunk）。
+            StringBuilder captured = new StringBuilder();
+            ToolOutput.Sink sink = ToolOutput.current();
+            Thread pump = Thread.ofVirtual().start(() -> pumpOutput(process.getInputStream(), captured, sink));
 
             boolean finished = process.waitFor(timeout, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
+                joinQuietly(pump, 2000);
                 return ToolResult.error("Error: command timed out after " + timeout + "s");
             }
-
+            joinQuietly(pump, 2000);
+            String output = captured.toString();
             int exitCode = process.exitValue();
 
             var sb = new StringBuilder();
@@ -263,5 +266,53 @@ public class BashTool implements Tool {
         var v = args.get(key);
         if (v instanceof Number n) return n.intValue();
         return def;
+    }
+
+    /** 泵线程：边读边攒，≥100ms 或 ≥4KB 上报一块；同时把全文攒进 captured 作为最终输出。 */
+    private static void pumpOutput(java.io.InputStream in, StringBuilder captured, ToolOutput.Sink sink) {
+        char[] buf = new char[2048];
+        StringBuilder batch = new StringBuilder();
+        long lastFlush = System.nanoTime();
+        try (var reader = new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8)) {
+            int n;
+            while ((n = reader.read(buf)) >= 0) {
+                String text = new String(buf, 0, n);
+                captured.append(text);
+                batch.append(text);
+                long now = System.nanoTime();
+                if (batch.length() >= 4096 || now - lastFlush >= 100_000_000L) {
+                    flushChunk(batch, sink);
+                    lastFlush = now;
+                }
+            }
+        } catch (IOException ignored) {
+            // 超时强杀会关闭流；正常路径走 EOF
+        } finally {
+            flushChunk(batch, sink);
+        }
+    }
+
+    private static void flushChunk(StringBuilder batch, ToolOutput.Sink sink) {
+        if (batch.length() == 0) {
+            return;
+        }
+        String chunk = batch.toString();
+        batch.setLength(0);
+        if (sink == null) {
+            return;
+        }
+        try {
+            sink.chunk(chunk, "stdout");
+        } catch (RuntimeException ignored) {
+            // 界面断开不影响命令继续执行
+        }
+    }
+
+    private static void joinQuietly(Thread thread, long millis) {
+        try {
+            thread.join(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

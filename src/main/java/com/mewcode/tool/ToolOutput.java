@@ -31,6 +31,11 @@ public final class ToolOutput {
         CURRENT.remove();
     }
 
+    /** 当前线程的 sink（可能为 null）；工作线程（如命令输出泵）需要自带过去时用。 */
+    public static Sink current() {
+        return CURRENT.get();
+    }
+
     /** 上报一段增量；空文本忽略，sink 抛异常不影响工具继续执行。 */
     public static void emit(String text, String stream) {
         if (text == null || text.isEmpty()) {
