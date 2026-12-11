@@ -73,15 +73,15 @@ data: {"type":"tool_use","seq":1042,"sessionId":"s_...","ts":1767000000123,"data
 | `cancel` | `{}` | 是 | 中断当前生成；无生成时为 no-op |
 | `ping` | `{}` | 是 | 保活；回 `pong` 走 SSE 还是 WS 待定 |
 
-连接鉴权：握手时校验 `Origin` 与 token（cookie 或 `Sec-WebSocket-Protocol` 携带），失败直接 `403` 关闭。
+连接鉴权：token 走 `?token=`（浏览器 WS 不能带 `Authorization` 头；服务只监听回环）。Javalin 的 WS 升级不走 HTTP `before` 链，服务端在 `onConnect` 校验 `Origin` 与 token，失败以 `1008` 关闭；非回环 Origin（含同 Host 的 DNS rebinding 情形）一律拒绝。
 
 ## 4. 鉴权与网络边界
 
 1. 服务只 bind `127.0.0.1`，不可从局域网访问（N5）。
 2. 启动生成**一次性 token**，有效期 = 进程生命周期；写入壳可读位置，前端随每个请求带上（`Authorization: Bearer <token>`）。
-3. 校验 `Origin` 白名单：`http://127.0.0.1:<port>`、`file://`（若壳用 file 协议，实际按壳方案定）。
+3. 校验 `Origin` 白名单：只允许回环 host（`127.0.0.1`/`localhost`/`::1`，端口不限）；无 Origin 的非浏览器客户端放行、由 token 兜底；`"null"` 不放行。WS 在 `onConnect` 复核同一策略。
 4. 设置 CSP：默认 `default-src 'self'`；`img-src 'self' data:`；禁止 `unsafe-eval`。
-5. token 不进 URL query（避免日志泄漏）；SSE 与 WS 用 cookie/协议头携带。
+5. token 现实上走 URL query（SSE `/events?token=`、WS `/ws?token=`）：浏览器 EventSource/WebSocket 带不了自定义头，这是阶段 1 的既定取舍；日志脱敏列为阶段 3 项。
 6. 壳层 `nodeIntegration: false`、`contextIsolation: true`，仅通过 preload 暴露白名单方法。
 
 ## 5. REST 约定
@@ -105,13 +105,15 @@ POST /messages
 { "content": "…", "conversationId": "可选" }
 ```
 
-- 202 → `{ "accepted": true, "seq": 当前最新 }`；后续全部经 SSE 下发。
-- 生成中重复提交：排队或 409（`code: busy`），**待定**；v1 建议 409 + 前端禁用发送。
+- 202 → `{ "accepted": true, "seq": 当前最新 }`；后续全部经 SSE 下发（服务端会先发一条 `replay_user` 进缓冲，刷新后可恢复用户气泡）。
+- 生成中重复提交：**409**（`code: busy`），前端提示"上一轮还在执行"。
 
 ### 5.3 会话
 
-- `GET /sessions` → 列表（`id, title, updatedAt, messageCount`）。
-- `GET /sessions/{id}/messages` → 历史消息（或由 `GET /events?lastEventId=0` 重放，二选一，待定）。
+- `GET /sessions` → `{ "sessions": [ {sessionId, title, updatedAt, messageCount, current} ], "currentId": "…" }`；`current` 标记服务端当前激活的会话。
+- `GET /sessions/{id}/messages` → 本进程缓冲的历史事件（与 SSE 同结构、带 `seq`，可直接 `apply` 回放）；额外带 `settledPermissions`（id → `allow`/`deny`）与 `settledQuestions`（id → `answered`），供前端把刷新前的旧审批/追问卡置灰。
+- `POST /sessions` → 新建会话 `{ "sessionId": "…", "seq": 0 }`；执行中返回 409 `busy`。
+- `POST /sessions/{id}/activate` → 切到该会话并回放历史 `{ "sessionId": "…", "seq": n }`；执行中 409 `busy`，会话不存在 404 `unknown_session`。切换后下行会先发 `commands`、`connected`，再发 `replay_user` / `replay_assistant`（v1 工具块不回放）。
 
 ### 5.4 通用
 

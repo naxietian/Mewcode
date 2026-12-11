@@ -67,6 +67,20 @@ class ApprovalRegistryTest {
     }
 
     @Test
+    void settledVerdictsAreRecordedForHistoryReplay() {
+        var perm = new CompletableFuture<PermissionReply>();
+        var ask = new CompletableFuture<Map<String, String>>();
+        String p = registry.registerPermission("Bash", "rm -rf", perm);
+        String a = registry.registerQuestion(List.of(), ask);
+
+        registry.settlePermission(p, PermissionReply.of(PermissionResponse.DENY));
+        registry.settleQuestion(a, Map.of());
+
+        assertEquals(Map.of(p, "deny"), registry.settledPermissionVerdicts());
+        assertEquals(Map.of(a, "answered"), registry.settledQuestionIds());
+    }
+
+    @Test
     void cancelAllPendingDeniesAndUnblocksEverything() throws Exception {
         var perm = new CompletableFuture<PermissionReply>();
         var ask = new CompletableFuture<Map<String, String>>();

@@ -35,13 +35,18 @@ public final class EventRingBuffer {
     /**
      * 判断从 {@code lastSeq} 起补发是否没有缺口。
      *
-     * <p>只需 buffer 中最旧一帧的 seq <= lastSeq + 1（即中间没有被淘汰的帧）。
-     * 已是最新或缓冲为空时视为可补发（没有需要补的内容）。
+     * <p>缓冲中最旧一帧的 seq <= lastSeq + 1（中间没有被淘汰的帧）才算可补发。
+     * 客户端 seq 领先服务端说明服务端状态重置过（重启/换会话），也必须重同步。
+     * 空缓冲只有 {@code lastSeq == 0} 视为可补发。
      */
     public synchronized boolean covers(long lastSeq) {
+        long latest = latestSeq();
+        if (lastSeq > latest) {
+            return false;
+        }
         EventEnvelope first = frames.peekFirst();
         if (first == null) {
-            return true;
+            return lastSeq == 0L;
         }
         return first.seq() <= lastSeq + 1;
     }

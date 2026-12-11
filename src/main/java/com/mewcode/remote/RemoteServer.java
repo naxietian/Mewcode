@@ -44,11 +44,15 @@ import com.mewcode.worktree.WorktreeManager;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
-import io.javalin.http.sse.SseHandler;
+import io.javalin.http.staticfiles.Location;
 import io.javalin.websocket.WsContext;
 
 import com.mewcode.remote.protocol.ApprovalRegistry;
+import com.mewcode.remote.protocol.EventCodec;
+import com.mewcode.remote.protocol.EventEnvelope;
 import com.mewcode.remote.protocol.JavalinSseSink;
+import com.mewcode.remote.protocol.OriginPolicy;
+import com.mewcode.remote.protocol.ServletSseSink;
 import com.mewcode.remote.protocol.ServerToken;
 import com.mewcode.remote.protocol.SseHub;
 
@@ -67,6 +71,17 @@ public class RemoteServer {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    // ── 控制台日志 ────────────────────────────────────────────────────
+    // 项目依赖 slf4j-nop，Javalin/Jetty 的日志全被丢掉；这里自己打关键事件。
+    private static final java.time.format.DateTimeFormatter LOG_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    private static void log(String fmt, Object... args) {
+        System.out.printf("[%s] %s%n",
+                java.time.LocalTime.now().format(LOG_TIME),
+                args.length == 0 ? fmt : String.format(fmt, args));
+    }
+
     // ── 配置 ──────────────────────────────────────────────────────────
     private final List<ProviderConfig> providers;
     private final List<McpServerConfig> mcpConfigs;
@@ -76,7 +91,12 @@ public class RemoteServer {
     // ── 下行事件（SSE）与审批归属 ──────────────────────────────────────
     private SseHub hub = new SseHub(4096, "pending");
     private final ApprovalRegistry approvals = new ApprovalRegistry();
-    private final ServerToken serverToken = new ServerToken();
+    /**
+     * 切走的会话保留一份事件缓冲：切回来时原样重放，工具卡/追问卡/审批卡都还在。
+     * 只在进程内有效；重启后回退到磁盘消息回放。
+     */
+    private final Map<String, List<EventEnvelope>> sessionBuffers = new ConcurrentHashMap<>();
+    private final ServerToken serverToken = ServerToken.fromEnvironment();
 
     // ── Agent 核心组件 ────────────────────────────────────────────────
     private Agent agent;
@@ -129,8 +149,15 @@ public class RemoteServer {
     public void run() throws Exception {
         // 初始化 Agent（复刻 TUI 的 initializeProvider 流程）
         initAgent();
-        // 连接 MCP 服务器
-        initMcpServers();
+        // MCP 服务器后台连接：npx 冷启动常要几十秒，不能挡住端口绑定（桌面端要求 5 秒内出窗口）。
+        // 连上后工具增量注册，事件走 SSE 缓冲区重放，不丢。
+        Thread.startVirtualThread(() -> {
+            try {
+                initMcpServers();
+            } catch (Throwable e) {
+                System.err.println("MCP init failed: " + e);
+            }
+        });
 
         // 解析监听地址（格式 ":18888" 或 "0.0.0.0:18888"）
         int port = parsePort(addr);
@@ -139,11 +166,35 @@ public class RemoteServer {
         hub = new SseHub(4096, sessionId);
         publish("commands", buildCommandList());
 
-        Javalin app = Javalin.create()
+        // 打包后的前端在 classpath:/web（见 build.gradle.kts 的 shadowJar）：
+        // 有就交给静态文件处理器，没有则退回内置说明页，开发模式用 Vite 代理。
+        boolean hasBundledWeb = getClass().getResource("/web/index.html") != null;
+
+        Javalin app = Javalin.create(cfg -> {
+            // 访问日志：Javalin 自带的 http 请求日志（响应完成时回调，含耗时）
+            cfg.requestLogger.http((ctx, ms) ->
+                    log("%s %s -> %s (%sms)", ctx.method(), ctx.path(), ctx.status(), ms == null ? "?" : String.format("%.0f", ms)));
+            if (hasBundledWeb) {
+                cfg.staticFiles.add(s -> {
+                    s.directory = "/web";
+                    s.location = Location.CLASSPATH;
+                    s.hostedPath = "/";
+                });
+            }
+        })
                 // 除静态页与健康检查外，一律要 Bearer 令牌（transport.md §7）
                 .before(ctx -> {
+                    // 只接受本机页面：浏览器扩展/远程网页即使拿到令牌也会被 Origin 拦下
+                    if (!OriginPolicy.isAllowed(ctx.header("Origin"), ctx.header("Host"))) {
+                        throw new HttpResponseException(403, "forbidden origin");
+                    }
+                    ctx.header("Content-Security-Policy",
+                            "default-src 'self'; img-src 'self' data:; "
+                                    + "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+                                    + "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*");
                     String path = ctx.path();
-                    if (path.equals("/") || path.equals("/healthz")) {
+                    if (path.equals("/") || path.equals("/index.html") || path.equals("/healthz")
+                            || path.startsWith("/assets/")) {
                         return;
                     }
                     if (!authorized(ctx)) {
@@ -151,24 +202,102 @@ public class RemoteServer {
                     }
                 })
                 .get("/", ctx -> {
+                    if (hasBundledWeb) {
+                        // 直接吐出 index.html：302 会丢掉 ?token=，前端就拿不到令牌
+                        try (var in = getClass().getResourceAsStream("/web/index.html")) {
+                            ctx.contentType("text/html; charset=utf-8");
+                            ctx.result(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                        return;
+                    }
                     ctx.contentType("text/html; charset=utf-8");
                     ctx.result(WebContent.INDEX_HTML);
                 })
                 .get("/healthz", ctx -> ctx.json(Map.of("ok", true)))
-                .get("/events", new SseHandler(client -> {
-                    client.keepAlive();
-                    hub.attach(new JavalinSseSink(client), client.ctx().header("Last-Event-ID"));
+                .get("/events", ctx -> {
+                    // 路由线程守住连接：Javalin 在路由返回时会结束请求，异步上下文也活不下来；
+                    // 本机只有 1–2 个客户端，占一个工作线程换"连接不关"是划算的。
+                    var resp = ctx.res();
+                    resp.setStatus(200);
+                    resp.setCharacterEncoding("UTF-8");
+                    resp.setContentType("text/event-stream");
+                    resp.setHeader("Cache-Control", "no-cache");
+                    resp.setHeader("X-Accel-Buffering", "no");
+                    resp.flushBuffer();
+
+                    var sink = new ServletSseSink(null, resp.getOutputStream());
+                    hub.attach(sink, ctx.header("Last-Event-ID"));
                     publish("connected", Map.of(
                             "session", sessionId,
                             "cwd", System.getProperty("user.dir")
                     ));
-                }))
-                .get("/sessions", ctx -> ctx.json(List.of(Map.of(
-                        "sessionId", sessionId,
-                        "cwd", System.getProperty("user.dir")))))
+                    log("SSE 连接建立 session=%s lastEventId=%s", sessionId, ctx.header("Last-Event-ID"));
+
+                    // 15 秒一次心跳；写失败即视为客户端断开
+                    try {
+                        while (!sink.terminated()) {
+                            Thread.sleep(15_000);
+                            sink.keepAlive();
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    log("SSE 连接断开 session=%s", sessionId);
+                })
+                .get("/sessions", ctx -> ctx.json(sessionList()))
+                // 新建会话：清空对话，换新的 sessionId 与事件总线（尚未落盘，发第一条消息后才有文件）
+                .post("/sessions", ctx -> {
+                    if (streaming) {
+                        ctx.status(409).json(Map.of("error", "busy"));
+                        return;
+                    }
+                    resetSession(SessionManager.newId(), null);
+                    log("新建会话 %s", sessionId);
+                    ctx.json(Map.of("sessionId", sessionId, "seq", hub.latestSeq()));
+                })
+                // 切换/恢复历史会话：从磁盘重建对话，并把历史消息灌进新总线供前端回放
+                .post("/sessions/{id}/activate", ctx -> {
+                    if (streaming) {
+                        ctx.status(409).json(Map.of("error", "busy"));
+                        return;
+                    }
+                    String target = ctx.pathParam("id");
+                    if (!target.equals(sessionId)) {
+                        var messages = SessionManager.loadSession(System.getProperty("user.dir"), target);
+                        if (messages.isEmpty()) {
+                            ctx.status(404).json(Map.of("error", "unknown_session"));
+                            return;
+                        }
+                        String previous = sessionId;
+                        switchToSession(target, messages);
+                        log("切换会话 %s -> %s（回放 %d 条）", previous, sessionId, messages.size());
+                    }
+                    ctx.json(Map.of("sessionId", sessionId, "seq", hub.latestSeq()));
+                })
+                // 刷新/重开页面时恢复可见历史：返回本进程环形缓冲内的全部帧（含 seq）
+                .get("/sessions/{id}/messages", ctx -> {
+                    if (!sessionId.equals(ctx.pathParam("id"))) {
+                        ctx.status(404).json(Map.of("error", "unknown_session"));
+                        return;
+                    }
+                    List<Map<String, Object>> frames = hub.buffered().stream()
+                            .map(EventCodec::frame)
+                            .toList();
+                    ctx.json(Map.of(
+                            "sessionId", sessionId,
+                            "seq", hub.latestSeq(),
+                            "events", frames,
+                            // 刷新后旧审批卡/追问卡要显示"已处理"，否则按钮会重新出现
+                            "settledPermissions", approvals.settledPermissionVerdicts(),
+                            "settledQuestions", approvals.settledQuestionIds()));
+                })
                 .get("/approvals", ctx -> ctx.json(Map.of("pending", approvals.pendingIds())))
                 // 上行指令走 REST（SSE 是单向的，WebSocket 只留兼容的实时指令通道）
                 .post("/messages", ctx -> {
+                    if (streaming) {
+                        ctx.status(409).json(Map.of("error", "busy"));
+                        return;
+                    }
                     Map<?, ?> body = ctx.bodyAsClass(Map.class);
                     Object content = body.get("content");
                     if (!(content instanceof String text) || text.isBlank()) {
@@ -184,6 +313,7 @@ public class RemoteServer {
                     String response = body.get("response") instanceof String s ? s : "";
                     String feedback = body.get("feedback") instanceof String f ? f : "";
                     boolean settled = approvals.settlePermission(id, toReply(response, feedback));
+                    log("审批答复 %s -> %s（%s）", id, response, settled ? "已生效" : "已结算过");
                     if (!settled) {
                         // 契约：重复/迟到的判定返回 409，不重新弹审批
                         ctx.status(409).json(Map.of("error", "already_settled"));
@@ -191,11 +321,26 @@ public class RemoteServer {
                     }
                     ctx.json(Map.of("ok", true));
                 })
-                .ws("/ws", ws -> ws.onMessage(ctx -> handleWsMessage(ctx, ctx.message())))
+                .ws("/ws", ws -> {
+                    // 浏览器 WebSocket 不能带 Authorization 头：令牌走 query（仅回环监听）。
+                    // WS 升级不会走上面的 before 链（Javalin 只跑 WEBSOCKET_BEFORE_UPGRADE），
+                    // 所以 Origin 必须在这里自己查一遍（transport.md §3 的 WS 行）。
+                    ws.onConnect(ctx -> {
+                        if (!OriginPolicy.isAllowed(ctx.header("Origin"))) {
+                            ctx.closeSession(1008, "forbidden origin");
+                            return;
+                        }
+                        if (!serverToken.matches(ctx.queryParam("token"))) {
+                            ctx.closeSession(1008, "unauthorized");
+                        }
+                    });
+                    ws.onMessage(ctx -> handleWsMessage(ctx, ctx.message()));
+                })
                 // 只监听回环地址：这是"没有第二台机器能连"这一前提的根
                 .start("127.0.0.1", port);
 
-        System.out.printf("%n  Remote UI: http://127.0.0.1:%d%n", port);
+        // 带令牌的完整地址：复制到浏览器即可，避免把令牌粘进路径导致 401 重连
+        System.out.printf("%n  Remote UI: http://127.0.0.1:%d/?token=%s%n", port, serverToken.value());
         System.out.printf("  Access token (Authorization: Bearer ...): %s%n%n", serverToken.value());
 
         // 阻塞主线程，让服务器持续运行
@@ -468,6 +613,10 @@ public class RemoteServer {
 
         streaming = true;
         streamThread = Thread.currentThread();
+        long startedAt = System.currentTimeMillis();
+        log("用户消息 session=%s 长度=%d", sessionId, content.length());
+        // 让用户消息也进事件流：刷新页面时才能从缓冲里恢复用户气泡
+        publish("replay_user", Map.of("text", content));
         String workDir = System.getProperty("user.dir");
         SessionManager.saveMessage(workDir, sessionId, "user", content);
         conversation.addUserMessage(content);
@@ -488,6 +637,8 @@ public class RemoteServer {
             streaming = false;
             streamThread = null;
             agentQueue = null;
+            log("回合结束 session=%s 用时=%.1fs", sessionId,
+                    (System.currentTimeMillis() - startedAt) / 1000.0);
         }
     }
 
@@ -779,6 +930,10 @@ public class RemoteServer {
             }
 
             if (event == null) {
+                // 审批/追问等待期间队列本来就是空的：继续等，别把挂着审批的回合误报成超时
+                if (!approvals.pendingIds().isEmpty()) {
+                    continue;
+                }
                 broadcast(Map.of("type", "error", "data", Map.of("message", "Stream timeout")));
                 break;
             }
@@ -795,6 +950,7 @@ public class RemoteServer {
                     // 前端自行处理 thinking 完成状态
                 }
                 case AgentEvent.ToolUseEvent e -> {
+                    log("工具调用 %s id=%s", e.toolName(), e.toolId());
                     broadcast(Map.of("type", "tool_use", "data", Map.of(
                             "toolId", e.toolId(),
                             "toolName", e.toolName(),
@@ -808,6 +964,7 @@ public class RemoteServer {
                                 Map.of("text", streamBuf.toString())));
                         streamBuf.setLength(0);
                     }
+                    log("工具%s %s 用时=%.2fs", e.isError() ? "失败" : "完成", e.toolName(), e.elapsed());
                     broadcast(Map.of("type", "tool_result", "data", Map.of(
                             "toolId", e.toolId(),
                             "toolName", e.toolName(),
@@ -819,6 +976,7 @@ public class RemoteServer {
                 case AgentEvent.PermissionRequestEvent e -> {
                     // opt-in 才广播：id 生命周期归 ApprovalRegistry（events.md §6）
                     String id = approvals.registerPermission(e.toolName(), e.description(), e.future());
+                    log("审批请求 %s 工具=%s 说明=%s", id, e.toolName(), e.description());
                     broadcast(Map.of("type", "permission_request", "data", Map.of(
                             "id", id,
                             "toolName", e.toolName(),
@@ -827,15 +985,14 @@ public class RemoteServer {
                 }
                 case AgentEvent.AskUserRequestEvent e -> {
                     String id = approvals.registerQuestion(e.questions(), e.future());
+                    log("追问请求 %s 问题数=%d", id, e.questions().size());
                     // 将 Question 转换为前端可解析的 JSON 结构
                     var questions = e.questions().stream().map(q -> Map.of(
                             "question", q.text() != null ? q.text() : "",
-                            "options", q.options() != null
-                                    ? q.options().stream().map(o -> Map.of(
-                                    "label", o.label() != null ? o.label() : "",
-                                    "description", o.description() != null ? o.description() : ""
-                            )).toList()
-                                    : List.of()
+                            "options", q.options() == null ? List.of()
+                                    : q.options().stream()
+                                    .map(o -> o.label() != null ? o.label() : "")
+                                    .toList()
                     )).toList();
                     broadcast(Map.of("type", "ask_user", "data", Map.of(
                             "id", id,
@@ -876,6 +1033,7 @@ public class RemoteServer {
                         streamBuf.setLength(0);
                     }
                     double elapsed = (System.currentTimeMillis() - startTime) / 1000.0;
+                    log("LoopComplete turns=%d 用时=%.1fs", e.totalTurns(), elapsed);
                     broadcast(Map.of("type", "loop_complete", "data", Map.of(
                             "totalTurns", e.totalTurns(),
                             "elapsed", elapsed
@@ -889,6 +1047,7 @@ public class RemoteServer {
                     )));
                 }
                 case AgentEvent.ErrorEvent e -> {
+                    log("Agent 错误：%s", e.message());
                     broadcast(Map.of("type", "error", "data", Map.of("message", e.message())));
                 }
                 case AgentEvent.CompactEvent e -> {
@@ -911,7 +1070,8 @@ public class RemoteServer {
     /** 处理前端权限按钮的回复 */
     private void handlePermissionResponse(String id, String response, String feedback) {
         // 反馈只在拒绝时有意义，允许时忽略；未知/重复 id 静默忽略
-        approvals.settlePermission(id, toReply(response, feedback));
+        boolean settled = approvals.settlePermission(id, toReply(response, feedback));
+        log("审批答复(WS) %s -> %s（%s）", id, response, settled ? "已生效" : "已结算过");
     }
 
     /** 把线上响应字符串映射成 {@link PermissionReply}。 */
@@ -952,6 +1112,106 @@ public class RemoteServer {
             ));
         }
         return list;
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // 会话管理（浏览器多会话）
+    // ────────────────────────────────────────────────────────────────────
+
+    /** 会话列表：磁盘上的历史会话 + 当前会话（新会话尚未落盘时也要出现）。 */
+    private List<Map<String, Object>> sessionList() {
+        String workDir = System.getProperty("user.dir");
+        var list = new ArrayList<Map<String, Object>>();
+        for (var s : SessionManager.listSessions(workDir)) {
+            list.add(Map.of(
+                    "sessionId", s.id(),
+                    "title", s.firstMessage() == null ? "" : s.firstMessage(),
+                    "messageCount", s.messageCount(),
+                    "updatedAt", s.modTime() == null ? 0L : s.modTime().toEpochMilli(),
+                    "current", s.id().equals(sessionId)));
+        }
+        if (list.stream().noneMatch(m -> Boolean.TRUE.equals(m.get("current")))) {
+            list.add(0, Map.of(
+                    "sessionId", sessionId,
+                    "title", "",
+                    "messageCount", 0,
+                    "updatedAt", 0L,
+                    "current", true));
+        }
+        return list;
+    }
+
+    /** 切到某个会话：重建对话、换 sessionId/文件历史/事件总线，再把历史灌进新总线。 */
+    private void switchToSession(String targetId, List<SessionManager.SessionMessage> messages) {
+        // 先把当前会话的完整事件流留档：切回来时工具卡/追问卡/审批卡才不丢
+        List<EventEnvelope> previous = hub.buffered();
+        if (!previous.isEmpty()) {
+            sessionBuffers.put(sessionId, previous);
+            trimSessionBuffers();
+        }
+
+        resetSession(targetId, SessionManager.rebuildConversation(messages));
+
+        List<EventEnvelope> cached = sessionBuffers.get(targetId);
+        if (cached != null && !cached.isEmpty()) {
+            for (EventEnvelope frame : cached) {
+                publish(frame.type(), frame.data());
+            }
+            return;
+        }
+        replayMessages(messages);
+    }
+
+    /** 进程内没留档（如重启后）时，从磁盘消息重建：文本 + 工具调用链。 */
+    private void replayMessages(List<SessionManager.SessionMessage> messages) {
+        for (var m : messages) {
+            String text = m.content() == null ? "" : m.content();
+            switch (m.role()) {
+                case "user" -> publish("replay_user", Map.of("text", text));
+                case "assistant" -> publish("replay_assistant", Map.of("text", text));
+                default -> { /* 工具/系统消息在下面按块回放 */ }
+            }
+            for (var tu : m.toolUses()) {
+                publish("tool_use", Map.of(
+                        "toolId", tu.toolUseId() == null ? "" : tu.toolUseId(),
+                        "toolName", tu.toolName() == null ? "" : tu.toolName(),
+                        "args", tu.arguments() == null ? Map.of() : tu.arguments()));
+            }
+            for (var tr : m.toolResults()) {
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("toolId", tr.toolUseId() == null ? "" : tr.toolUseId());
+                data.put("output", tr.content() == null ? "" : tr.content());
+                data.put("isError", tr.isError());
+                publish("tool_result", data);
+            }
+        }
+    }
+
+    private void trimSessionBuffers() {
+        if (sessionBuffers.size() <= 32) {
+            return;
+        }
+        var it = sessionBuffers.keySet().iterator();
+        if (it.hasNext()) {
+            it.next();
+            it.remove();
+        }
+    }
+
+    /** 重置会话相关状态；{@code conv} 为 null 表示新会话（空对话）。 */
+    private void resetSession(String id, ConversationManager conv) {
+        sessionId = id;
+        conversation = conv != null ? conv : new ConversationManager();
+        if (agent != null) agent.setSessionId(id);
+        String workDir = System.getProperty("user.dir");
+        fileHistory = new FileHistory(workDir, id);
+        for (var tool : registry.listTools()) {
+            if (tool instanceof com.mewcode.tool.impl.EditFileTool ef) ef.setFileHistory(fileHistory);
+            if (tool instanceof com.mewcode.tool.impl.WriteFileTool wf) wf.setFileHistory(fileHistory);
+        }
+        hub = new SseHub(4096, id);
+        publish("commands", buildCommandList());
+        publish("connected", Map.of("session", id, "cwd", workDir));
     }
 
     // ────────────────────────────────────────────────────────────────────

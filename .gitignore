@@ -16,3 +16,35 @@ CLAUDE.md
 # 依赖元数据，不该出现在顶层
 META-INF/
 gradle/wrapper/caches/
+
+# 前端
+frontend/node_modules/
+frontend/dist/
+
+# 桌面壳
+desktop/node_modules/
+desktop/dist/
+desktop/build/
+desktop/release/
+desktop/release3/
+desktop/release4/
+desktop/.cache/
+desktop/smoke.out
+desktop/o.txt
+desktop/e.txt
+desktop/*.log
+desktop/.ud-*
+
+# 根目录调试残留
+/*.txt
+
+# 执行计划用的临时账本（git 历史才是记录）
+.superpowers/
+
+gradle/wrapper/daemon/
+
+
+o.txt
+os.txt
+desktop/release*/
+.cache/

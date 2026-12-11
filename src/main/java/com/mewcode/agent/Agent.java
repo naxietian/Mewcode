@@ -327,10 +327,14 @@ public class Agent {
                     }
                     case StreamEvent.StreamEnd se -> {
                         stopReason = se.stopReason();
-                        turnInput = se.inputTokens();
-                        turnOutput = se.outputTokens();
-                        turnCacheRead = se.cacheReadTokens();
-                        turnCacheCreation = se.cacheCreationTokens();
+                        // OpenAI 兼容流会先发 usage-only chunk、再发 [DONE]（后者 usage 全 0）。
+                        // 不能被后一个 0 覆盖，否则 UI 永远显示 0 tokens。
+                        if (se.inputTokens() > 0 || se.outputTokens() > 0 || se.cacheReadTokens() > 0 || se.cacheCreationTokens() > 0) {
+                            turnInput = se.inputTokens();
+                            turnOutput = se.outputTokens();
+                            turnCacheRead = se.cacheReadTokens();
+                            turnCacheCreation = se.cacheCreationTokens();
+                        }
                     }
                     case StreamEvent.Error err -> {
                         lastStreamError = err.message();

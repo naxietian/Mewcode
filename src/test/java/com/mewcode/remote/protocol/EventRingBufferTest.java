@@ -90,13 +90,14 @@ class EventRingBufferTest {
         assertTrue(buf.covers(4));
         assertFalse(buf.covers(0), "1、2 已被淘汰，存在缺口");
         assertFalse(buf.covers(1));
+        assertFalse(buf.covers(6), "客户端 seq 领先服务端：服务端状态重置过，必须重同步");
     }
 
     @Test
-    void emptyBufferCoversOnlyLatest() {
+    void emptyBufferCoversOnlyZero() {
         var buf = new EventRingBuffer(3);
         assertTrue(buf.covers(0));
-        assertTrue(buf.covers(7));
+        assertFalse(buf.covers(7), "空缓冲不知道 7，客户端必须重同步");
         assertTrue(buf.since(0).isEmpty());
         assertEquals(0L, buf.latestSeq());
     }

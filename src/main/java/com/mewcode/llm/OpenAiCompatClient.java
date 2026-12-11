@@ -131,7 +131,8 @@ public class OpenAiCompatClient implements LlmClient {
         var toolIds = new HashMap<Integer, String>();
         // 累积 reasoning_content（DeepSeek/小米等 provider）
         var reasoningAccum = new StringBuilder();
-        boolean streamEnded = false;
+        // stop/length 之后 usage-only chunk 常常还在后面；先记住 stopReason，等 usage 或 [DONE] 再收尾
+        var stop = new StopState();
 
         try (var reader = new BufferedReader(
                 new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
@@ -146,13 +147,13 @@ public class OpenAiCompatClient implements LlmClient {
                 if ("[DONE]".equals(data)) {
                     // Flush any in-flight tool calls then emit StreamEnd if not already done
                     flushPendingToolCalls(queue, toolNames, toolArgs, toolIds);
-                    if (!streamEnded) {
-                        queue.put(new StreamEvent.StreamEnd("end_turn", 0, 0));
+                    if (!stop.ended) {
+                        queue.put(new StreamEvent.StreamEnd(stop.reason, 0, 0));
                     }
                     break;
                 }
 
-                streamEnded = handleSseData(data, queue, toolNames, toolArgs, toolIds, reasoningAccum);
+                handleSseData(data, queue, toolNames, toolArgs, toolIds, reasoningAccum, stop);
             }
         }
     }
@@ -164,13 +165,14 @@ public class OpenAiCompatClient implements LlmClient {
     /**
      * Process a single SSE data payload.
      *
-     * @return true if a StreamEnd event was emitted (i.e. finish_reason seen)
+     * @return true if a StreamEnd event was emitted
      */
     private boolean handleSseData(String data, BlockingQueue<StreamEvent> queue,
                                    Map<Integer, StringBuilder> toolNames,
                                    Map<Integer, StringBuilder> toolArgs,
                                    Map<Integer, String> toolIds,
-                                   StringBuilder reasoningAccum) throws InterruptedException {
+                                   StringBuilder reasoningAccum,
+                                   StopState stop) throws InterruptedException {
         JsonNode root;
         try {
             root = MAPPER.readTree(data);
@@ -189,7 +191,7 @@ public class OpenAiCompatClient implements LlmClient {
         JsonNode choices = root.path("choices");
         if (!choices.isArray() || choices.isEmpty()) {
             // Might be a usage-only chunk (stream_options.include_usage)
-            return emitUsageIfPresent(root, queue);
+            return emitUsageIfPresent(root, queue, stop);
         }
 
         JsonNode choice = choices.get(0);
@@ -253,13 +255,25 @@ public class OpenAiCompatClient implements LlmClient {
             flushPendingToolCalls(queue, toolNames, toolArgs, toolIds);
             return false;
         } else if ("stop".equals(finishReason) || "length".equals(finishReason)) {
-            String stopReason = "length".equals(finishReason) ? "max_tokens" : "end_turn";
+            stop.reason = "length".equals(finishReason) ? "max_tokens" : "end_turn";
+            // 有的 provider 把 usage 放在 finish chunk 里，有的后面单独发 usage-only chunk。
+            // 这里只在拿到 usage 时收尾；否则等后面的 usage chunk 或 [DONE]。
             int[] usage = extractUsage(root);
-            queue.put(new StreamEvent.StreamEnd(stopReason, usage[0], usage[1], usage[2], 0));
-            return true;
+            if (usage[0] > 0 || usage[1] > 0) {
+                queue.put(new StreamEvent.StreamEnd(stop.reason, usage[0], usage[1], usage[2], 0));
+                stop.ended = true;
+                return true;
+            }
+            return false;
         }
 
         return false;
+    }
+
+    /** stop 原因与是否已收尾：finish_reason 和 usage-only chunk 谁先到都能正确合成一个 StreamEnd。 */
+    static final class StopState {
+        String reason = "end_turn";
+        boolean ended;
     }
 
     // ------------------------------------------------------------------
@@ -300,10 +314,12 @@ public class OpenAiCompatClient implements LlmClient {
     // Usage extraction
     // ------------------------------------------------------------------
 
-    private boolean emitUsageIfPresent(JsonNode root, BlockingQueue<StreamEvent> queue) throws InterruptedException {
+    private boolean emitUsageIfPresent(JsonNode root, BlockingQueue<StreamEvent> queue, StopState stop)
+            throws InterruptedException {
         int[] usage = extractUsage(root);
         if (usage[0] > 0 || usage[1] > 0) {
-            queue.put(new StreamEvent.StreamEnd("end_turn", usage[0], usage[1], usage[2], 0));
+            queue.put(new StreamEvent.StreamEnd(stop.reason, usage[0], usage[1], usage[2], 0));
+            stop.ended = true;
             return true;
         }
         return false;

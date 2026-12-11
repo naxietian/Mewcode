@@ -59,6 +59,8 @@ tasks.shadowJar {
     archiveClassifier = ""
     archiveVersion = ""
     mergeServiceFiles()
+    // 前端构建产物打进 jar 的 web/ 目录（RemoteServer 从 classpath:/web 提供）
+    from("frontend/dist") { into("web") }
 }
 
 tasks.distZip { dependsOn(tasks.shadowJar) }

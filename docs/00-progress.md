@@ -4,7 +4,7 @@
 > 规则：每通过一个审批点，更新本文件的「当前阶段 / 已完成 / 下一步」三节。
 
 **项目**：mewcode-java 可视化前端 v1（TUI 内核已有，补 Web 前端 + Electron 壳）
-**更新**：2026-12-07
+**更新**：2026-12-10
 
 ## 协作约定（任何会话、任何分叉都必须遵守）
 
@@ -19,8 +19,53 @@
 
 ## 当前阶段
 
-阶段 0（协议先行）**已执行完成**（2026-12-07）：10 个任务全部落地，`./gradlew test` 全量绿，
-`scripts/accept-m0.ps1` 5/5 通过。等用户决定两件事：①是否 `git init`（补回"每任务一次提交"）②是否开工阶段 1。
+阶段 2（Electron 壳）**代码全部落地，Task 1–16 + 验收反馈两项已实现**（2026-12-10）：
+- Task 7–12 主进程：窗口/外链、单实例、菜单/托盘、项目选择 IPC、preload 安全面、崩溃弹窗+后端重启；`desktop` 24 tests 绿、`tsc --noEmit` 0 错。
+- **打包链路已打通并在本会话实测到页面加载**（`release3\win-unpacked`，带 `--no-sandbox` + `MEWCODE_PROJECT`）：
+  - `main.log`：`ready` → `window created` → `page loaded`（启动到窗口约 70s，因 MCP 冷启动 60s 超时；已把等待上限调到 150s）。
+  - 产物 `release3\`：`mewcode-0.1.0-setup.exe`（213.7 MB 向导包，快捷方式已带 `--no-sandbox`）+ `win-unpacked\`（绿色版）。
+- **冷启动已修**：`RemoteServer.run()` 把 `initMcpServers()` 放到虚拟线程（端口先绑）；JDK 21 实测 jar `--remote=:18999` 从启动到 `/healthz` 200 = **1374ms**，窗口目标 ≤5s 达标。`waitHealthy` 上限 45s。
+- **首启向导**：没有任何 provider 配置时弹独立设置窗（API Key / Base URL / 模型 / 协议 / 工作区），保存到 `~/.mewcode/config.yaml` 后直接起后端；工作区默认 `%USERPROFILE%\mewcode-workspace`，不再要求项目目录自带 config.yaml。菜单「文件 → 设置 API Key…」可重开。实现：`desktop/src/setup.ts`、`setupWindow.ts`、`setup-preload.ts`，`setup.test.ts` 7 条。
+- 产物在 `desktop\release2\`：`mewcode-0.1.0-setup.exe`（213.7 MB 向导包）+ `mewcode-0.1.0-portable.zip`（264.7 MB，解压双击 `启动-mewcode.cmd`）。打包版带 `MEWCODE_PROJECT` 冒烟 15s 存活、无配置错误。
+- 打包必须带的环境（否则失败）：`TEMP/TMP` 指到存在的目录；`ELECTRON_MIRROR` 指 npmmirror；`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE` 指 `desktop\.cache\`（默认 `%LOCALAPPDATA%\electron-builder` 在本机 ACL 拒绝）；`win.signAndEditExecutable: false`（跳过无签名 rcedit）。
+- **手工待验**（本会话 shell 起不了交互式 GUI、安装向导不能静默装）：Task 8/9/11/12 的窗口行为、Task 14 安装/卸载向导、Task 16 AC-E1–E11（E11=首启填 Key）。自动已验：Task 13（`7za l` 安装包含 java.exe/jar/asar）、Task 15（Origin 403/放行）、窗口加载、jar 1.4s 绑定。
+- 安装包在本机会报 `NSIS Error: Error writing temporary file`：NSIS 先把自己解压到 `%TEMP%`，而本机 `%TEMP%` 不可写。绕法：双击 `desktop\release3\安装-双击这个.cmd`（把 `TEMP/TMP` 指到 `release3\.nsis-tmp` 再启动 setup），已实测能看到安装向导。
+- 免安装兜底：`desktop\release2\mewcode-0.1.0-portable.zip`（解压后双击 `启动-mewcode.cmd`，自动带 `--no-sandbox`，首启弹填 Key 向导）。
+- 安装路径不要选不存在的自定义目录（实测 `D:\mewcode测试安装地址` 报 `不能打开要写入的文件: ...Uninstall mewcode.exe`）；用默认 `%LOCALAPPDATA%\Programs\mewcode` 最稳。
+- 下一步：用户装好/解压便携版后按 `checklist-m2.md` 走 AC-E1–E10；哪条挂按编号修。
+
+阶段 1 已完成（见下方历史）。
+
+- 分支 `feat/m2-electron`（从 `feat/m1-web` 切出，最新提交 `de15e9be`），阶段 2 文档已批准。
+- **已知环境限制（必须遵守，用户 2026-12-09 明确要求写进文档）**：
+  1. `C:\Users\Lenovo\AppData\Roaming\mewcode-desktop` 的所有者是 `BUILTIN\Administrators`，ACL 授权表里 `CodexSandboxUsers` 只有 `(RX)`；普通权限进程在这个目录创建 Chromium 单实例锁文件失败（`Lock file can not be created! Error code: 5`），窗口起不来。**已由 userData 重定向解决（见下条），无需管理员**。
+  2. 因此用户数据目录不再用 Roaming：`pickUserDataRoot()` 先探测 `%LOCALAPPDATA%\mewcode-desktop` 可写性，不可写退 `%TEMP%\mewcode-desktop-data`（`de9f33c7`）；日志写到 `userData\logs`，另在 `%TEMP%\mewcode-desktop-boot.log` 双写启动记录。**2026-12-10 普通权限实测通过**：打包版窗口创建 + 页面加载成功（`--no-sandbox` + `MEWCODE_PROJECT`），**不再需要管理员运行**。
+  3. 主进程健康检查不能改用全局 `fetch`：本机系统代理会把 `127.0.0.1` 转发走 → 用 `node:http` + `app.commandLine.appendSwitch('no-proxy-server')`（`510bc0cd`）。
+  4. 反复试错会留下后端 `java.exe` 孤儿进程并争抢会话库，拖慢冷启动；启动前清理或退出时确保回收。
+  5. 本机 Electron 38 的 Chromium 沙箱起不来（`GPU process launch failed: error_code=18` → `FATAL GPU process isn't usable`，退出码 `-2147483645`=0x80000003）；**最小 hello-world 同样复现**，与业务代码无关。绕法：真实命令行带 `--no-sandbox`（已写进 `desktop/package.json` 的 `dev` 脚本）。
+  6. `ELECTRON_RUN_AS_NODE=1` 若从宿主环境继承会让 `electron .` 退化为纯 Node（`app` undefined）秒退；`desktop/scripts/dev.js` 已 delete 该变量，正常终端无此问题。
+- 沙箱 shell 起不了 GUI（Electron 进程立即退出、`--version` 无输出），因此我在本会话用 `--no-sandbox` + `MEWCODE_PROJECT` 直接跑 `win-unpacked\mewcode.exe` 验证到 `page loaded`；托盘/单实例/安装向导这类交互仍由用户桌面验收（`start-dev.cmd` 或快捷方式，无需管理员）。
+- 本分叉（2026-12-09）只负责验证界面可用性，已收尾；后续 Task 7–16 由主对话继续，读本文件即可接续。
+- Electron 二进制下载需镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（GitHub 直连 ECONNRESET，已实测）。
+
+- 分支 `feat/m1-web`，Task 1–32 全部提交，工作区干净。
+- 阶段 2 文档：`docs/03-frontend/plan-m2-electron.md`、`tasks-m2.md`、`checklist-m2.md`（待批）。
+- 2026-12-09 第六轮修复（AC5/AC6 复测）：① WS 上行帧漏了 `data` 层，`ask_user_response` 从未进入后端处理（按钮灰但模型收不到）→ 改为 `{type, data:{id, answers}}`，真实服务冒烟确认 `tool_result` 收到答案、模型继续；② OpenAI 兼容流 usage-only chunk 在 finish chunk 之后，`Agent` 见 0 值 `StreamEnd` 就退出导致用量恒 0 → 客户端暂存 stopReason、等 usage/`[DONE]` 合成唯一 StreamEnd，冒烟 `inputTokens=6295/outputTokens=3`。
+- `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-09 15:43，最新一轮）：前端 **79** passed、1000 块渲染 772ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=40 latest=40。
+- 三轮修复的真问题：
+  1. Javalin `SseHandler` 回调返回即关连接 → `ServletSseSink`。
+  2. `EventRingBuffer.covers()` 把"客户端 seq 领先"误判为可补发 → 改为不可补发，触发 `resync_required`。
+  3. **令牌流程**：启动日志打裸地址 → 用户把令牌粘进路径 → 读不到 `?token=`、回退旧 localStorage → 401 无限重连。已打印完整带令牌地址、401 显示"令牌无效"页、新增历史回放。
+  4. `/ws` 之前不受令牌保护（before 不覆盖 WS 升级）→ WS 用 `?token=` 校验。
+  5. **SSE 连接真的会断（关键）**：`/events` 路由返回时 Javalin 结束请求，`startAsync` 也活不下来 → 前端每秒重连、靠缓冲区重放，表现为"一直重连中 + 文本成批蹦出"。改为**路由线程守连接**（`Thread.sleep` + 15s 心跳，写失败退出）。实测 `stream_text` 逐帧到达（12 帧/200ms 级）。
+  6. **状态徽章**：`Connection` 从不发 `open` → 徽章永远"重连中"。`sse.ts` 增加 `onOpen` 回调后按 `open` 显示"已连接"。
+  7. **AC3 全部命令执行失败**：`BashTool` 硬编码 `bash -c`，Windows 上落到 WSL 入口（缺 `/bin/bash`）。新增 `tool/impl/ShellResolver`：优先 Git Bash、退回 `powershell.exe -NoProfile -Command`、`MEWCODE_SHELL` 可覆盖；实测 `echo mewcode-ok` 返回原文。
+  8. **AC4 `Stream timeout`**：`consumeAgentEvents` 在审批挂起时 30 秒 poll 超时直接发 error；改为审批未决则继续等。
+  9. **AC5 黑屏根因**：`ask_user` 的 options 发的是 `{label,description}` 对象，`QuestionCard` 当字符串渲染 → React 抛 "Objects are not valid as a React child" → 白屏。后端改发 `label` 字符串，前端加 ErrorBoundary。
+- **多会话**：新建/切换/工具块回放已补（事件缓冲 + 磁盘工具链回放）；生成中切换返回 409，前端回退选中项。
+- **日志**：`RemoteServer` 自带控制台日志（`log()`，前缀 `[HH:mm:ss]`）——访问日志（Javalin `requestLogger`，含 status/耗时）、SSE 建连/断开、用户消息/回合结束、工具调用/结果、审批请求/答复、LoopComplete、Agent 错误、会话新建/切换。项目依赖 `slf4j-nop`，Javalin/Jetty 自己的 slf4j 日志被丢弃；要看它们需换 `slf4j-simple`（要用户同意）。
+- **打包陷阱**：`shadowJar` 不依赖 `npm run build`，改前端后必须先 `npm run build` 再打包。
+- **下一步**：用户审阅 `plan-m2-electron.md` + `tasks-m2.md`；批准后从 Task 1（`desktop/` 脚手架）开始。
 
 ## 已冻结的决策（改动须写 ADR，不得直接改）
 
@@ -45,28 +90,155 @@
 - [x] `RemoteServer` 改造：`GET /events`（SSE）+ `GET /healthz` + `GET /sessions` + `GET /approvals` + `POST /messages` + `POST /approvals/{id}`；bind 改 `127.0.0.1`；WS 只上行；下行统一经 `SseHub`
 - [x] 测试：EventCodecTest 5 / EventRingBufferTest 8 / SseHubTest 7 / EventMappingTest 11 / NewEventMappingTest 4 / FileChangeProbeTest 6 / ApprovalRegistryTest 6 / ServerTokenTest 3 / ContractSnapshotTest 4（共 54 个协议相关用例），全量 `gradlew test` 绿
 - [x] `scripts/accept-m0.ps1`：5 项验收全部通过（用 `pwsh` 跑，别用 Windows PowerShell 5.1，中文编码会炸语法）
+- [x] 阶段 1 计划：`docs/03-frontend/plan-m1-frontend.md` + `tasks-m1.md`（14 任务，分四段）← **已获用户批准 2026-12-07（"计划过"）**
+- [x] 阶段 1 实现（2026-12-07 ~ 12-08，分支 `feat/m1-web`，13 个提交 `9fe9b86`…`b2445b6`）：
+  - `frontend/`：React 19 + TS + Vite 8 + Mantine 9.9 + Zustand；`lib/`（api/sse/seq/connection/token/reduce）、`stores/`（session/stream/ui/approval）、`components/`（Shell/Timeline/各消息块/ToolCard/DiffView/审批卡/Composer）、`perf/render-1000.test.tsx`
+  - `build.gradle.kts`：shadowJar 把 `frontend/dist` 打进 jar 的 `web/`；`RemoteServer` 静态托管 + 令牌白名单
+  - `scripts/accept-m1.ps1`（6 步）+ `docs/03-frontend/checklist-v1.md`（自动项已填、手工项待用户）
+- [x] 阶段 1 自动验收全绿（2026-12-08）：前端 66 passed、1000 块渲染 810ms、后端全量绿、jar 内含 `web/`、鉴权/补发/缺口/下行帧全对
 
 ## 下一步（按序）
 
-1. 用户决定：是否 `git init` 恢复"每任务一次提交"；是否立刻开工阶段 1
-2. 阶段 1 前端闭环：先写 `docs/03-frontend/plan-m1-frontend.md` + `tasks-m1.md`（按 spec F1–F18 / AC1–AC9 拆），**待用户审批**再动手
-3. 阶段 1 执行建议切 subagent-driven-development（组件多、彼此独立）；每个组件仍走"失败测试 → 实现 → 绿"
+1. 用户按 `docs/03-frontend/checklist-v1.md` 手工执行 AC1–AC9（约 15 分钟），把结果填回该文件
+2. 手工项若有失败：按清单里的现象描述定位，修完重跑 `accept-m1.ps1` + 对应手工项
+3. 阶段 1 判定完成后，写阶段 2（Electron 壳）的 `plan-m2` + `tasks-m2`，走同样的"计划 → 审批 → 执行"三段
+4. 历史只回溯到本进程的环形缓冲（重启即空）；持久化历史（落盘/会话文件）留到阶段 2 后再议
 
 ## 未决问题（下次必须先问）
 
 - ~~单会话还是多会话并行？~~ **已定（用户 2026-12-07）：单会话执行 + 多会话查看**，不做并行跑多个 Agent
-- ~~事件环形缓冲容量？~~ **已定：4096 帧/会话**（`new SseHub(4096, sessionId)`），不落盘（历史走 `GET /sessions/{id}/messages`，阶段 1 补）
+- ~~事件环形缓冲容量？~~ **已定：4096 帧/会话**（`new SseHub(4096, sessionId)`），不落盘（历史走 `GET /sessions/{id}/messages`，**已实现**）
 - Electron 版本是否与"纯浏览器模式"共用同一份前端构建产物？（当前假设：是）
 - `AskUserRequestEvent` 的多问题是否允许部分回答后提交？（当前实现：整组提交，缺省空答案）
-- `tool_output_chunk` 何时接上产生点？（当前只有契约与映射；需要 Bash 流式管道，建议阶段 2 之后）
+- ~~`tool_output_chunk` 何时接上产生点？~~ **阶段 2 之后再定**（当前只有契约与映射；需要 Bash 流式管道）
+- 进程重启后历史丢失：`GET /sessions/{id}/messages` 只回本进程缓冲；要不要落盘到会话文件（阶段 3 再定）
+- **多会话未实现**：侧栏只能展示当前会话，没有"新建/切换"；补做要重初始化 Agent/Conversation 并换 `SseHub`（建议单列任务，阶段 2 前定）
 
 ## 关键事实锚点（省去重新读代码）
 
 - 事件源：`src/main/java/com/mewcode/agent/AgentEvent.java`，**15 个 record**（原 13 个 + `ToolOutputChunkEvent(toolId, chunk, stream)` + `FileChangeEvent(path, kind, before, after, toolId)`）
-- 桥层（全部在 `src/main/java/com/mewcode/remote/protocol/`）：`EventEnvelope(type,seq,sessionId,ts,data)`、`EventCodec`（`frame` 返回 LinkedHashMap，`toSseData` 出 JSON，`sseBlock` 出三行帧，`from(AgentEvent)` 出 `EventPayload`，审批/thinking-complete 返回 null）、`SeqAllocator`、`EventRingBuffer`（容量 ≤0 抛 IAE，`covers(lastSeq)` = 最旧 seq ≤ lastSeq+1）、`SseHub(容量, sessionId)`、`SseSink` 端口、`JavalinSseSink`、`ApprovalRegistry`（id `perm_N`/`ask_N`，同 id 只结算一次）、`ServerToken`（32 位小写 hex，`MessageDigest.isEqual` 常量时间）
-- `RemoteServer`：`GET /`（静态页）、`GET /healthz`、`GET /events`（`new SseHandler(client -> ...)`，读 `Last-Event-ID` 头补发）、`GET /sessions`、`GET /approvals`、`POST /messages`（202）、`POST /approvals/{id}`（409 `already_settled`）、`WS /ws`（只上行，回包只有 `command_error` 的兼容位）；`before` 过滤器对除 `/`、`/healthz` 外全部路由校验 `Authorization: Bearer <token>`；启动打印 `Remote UI: http://127.0.0.1:<port>` 与 `Access token`
-- 关键：Javalin 6.6 **没有** `app.sse(...)`；SSE 用 `io.javalin.http.sse.SseHandler(Consumer<SseClient>)` 注册成普通 `GET` 路由（已用 javap 核对），`SseClient` 有 `keepAlive()`/`sendEvent(name,msg,id)`/`terminated()`/`close()`
+- 桥层（全部在 `src/main/java/com/mewcode/remote/protocol/`）：`EventEnvelope(type,seq,sessionId,ts,data)`、`EventCodec`（`frame` 返回 LinkedHashMap，`toSseData` 出 JSON，`sseBlock` 出三行帧，`from(AgentEvent)` 出 `EventPayload`，审批/thinking-complete 返回 null）、`SeqAllocator`、`EventRingBuffer`（容量 ≤0 抛 IAE；`covers(lastSeq)`：`lastSeq > latestSeq` 直接 false，空缓冲只认 0，否则最旧 seq ≤ lastSeq+1）、`SseHub(容量, sessionId)`、`SseSink` 端口、`ServletSseSink`（`startAsync` + `setTimeout(0)` + 持有 `ServletOutputStream`；Javalin 自带的 `SseHandler` 在回调返回时关连接，**不要用**）、`JavalinSseSink`（仅测试用）、`ApprovalRegistry`（id `perm_N`/`ask_N`，同 id 只结算一次）、`ServerToken`（32 位小写 hex，`MessageDigest.isEqual` 常量时间）
+- `RemoteServer`：`GET /`（直接吐 `index.html` 字节，302 会丢 `?token=`）、`GET /index.html`、`GET /assets/*`（`/web` CLASSPATH 静态托管）、`GET /healthz`、`GET /events`（**路由线程守连接**：`ctx.res().getOutputStream()` + 15s 心跳 `Thread.sleep`，写失败退出；`startAsync`/`SseHandler` 都会被 Javalin 在路由返回时结束）、`GET /sessions`、`GET /sessions/{id}/messages`（历史回放：`{sessionId, seq, events:[Envelope]}`，别的 id 404 `unknown_session`）、`GET /approvals`、`POST /messages`（202）、`POST /approvals/{id}`（409 `already_settled`）、`WS /ws`（只上行，**query `?token=` 校验，失败 close 1008**）；`before` 过滤器放行 `/`、`/index.html`、`/healthz`、`/assets/`，其余校验 `Authorization: Bearer <token>`（**before 不覆盖 WS 升级**）；启动打印 `Remote UI: http://127.0.0.1:<port>/?token=<token>`（完整地址，直接可点）与 `Access token`；`/favicon.ico` 仍 401（噪音，未处理）
+- 前端关键位置：`frontend/src/App.tsx`（装配：token → 启动时 `listSessions → history(id) → apply → conn.start(latestSeq)`；401 → `link='unauthorized'` 显示"令牌无效"页）、`lib/connection.ts`（SSE+WS+退避重连+`Last-Event-ID`；`start(lastSeq)` 先 seed 游标；SSE 401 停止重试）、`lib/sse.ts`（手写 fetch 解析，`SseHttpError.status`）、`lib/seq.ts`（游标/去重/缺口/`seed`）、`lib/reduce.ts`（块归并：`stream_text`/`thinking_text` 增量、`tool_use` 建卡）、`components/Shell.tsx`（切会话时 `setCurrent` + `stream.reset()`；`LinkState` 含 `unauthorized`）、`lib/token.ts`（URL `?token=` 优先，写 `localStorage.mewcode.token`）、`vite.config.ts`（dev 代理 `127.0.0.1:5200`、`base:'/'`）
+- 验收：`pwsh scripts/accept-m1.ps1`（**7 步**，需 danger-full-access；外层别用 `| Select-Object` 接输出，会因缓冲显得卡死；用 `Start-Process -RedirectStandardOutput` 落盘看）
+- 测试命令：`.\gradlew.bat test --console=plain`（**必须**带 `sandbox_permissions: danger-full-access`，workspace-write 下 java.exe 起不来）；前端 `cd frontend; npx vitest run` / `npx tsc --noEmit`（同样需要 danger-full-access）
 - 旧 `broadcast(Map)` 保留但已改为 `hub.publish(type, data)` 的薄封装，避免一次性改 20 个调用点；新代码用 `publish(type, data)`
+- 工具执行 shell：`src/main/java/com/mewcode/tool/impl/ShellResolver.java`（Windows 优先 `C:\Program Files\Git\bin\bash.exe`，否则 `powershell.exe -NoProfile -NonInteractive -Command`；`MEWCODE_SHELL` 覆盖；`BashTool` 已改用）
 - 文件变更产生点：`src/main/java/com/mewcode/agent/StreamingExecutor.java`（`executeSingle` 里 `FileChangeProbe.snapshot` → `tool.execute` → `diff` → 发 `FileChangeEvent`；`WriteFile`/`EditFile` 前缀 64 KB 截断）
 - 构建：Gradle Kotlin DSL，Java 21 toolchain，JUnit 5.11.4，Jackson 2.21.3，Javalin 6.6.0
 - 测试命令：`.\gradlew.bat test --console=plain`（**必须**带 `sandbox_permissions: danger-full-access`，workspace-write 下 java.exe 起不来）
+## 阶段 2 交接（2026-12-10，分叉会话末）
+
+分支 `feat/m2-electron`。已提交到 `e3d19e7e`（含 AC-E11 反馈），工作区还有未提交的「日志窗口/托盘兜底」改动（`desktop/src/logWindow.ts` 新增，`main.ts`/`menu.ts`/`tray.ts` 修改）。
+
+**已完成**：Task 1–14 基本落地——端口/令牌/启动器/健康检查/单实例/窗口/菜单/托盘/preload/IPC/jlink runtime/electron-builder 三件套/首启向导（可浏览目录、Key 掩码提示、保留旧 Key）/崩溃恢复/日志。产物：`desktop/release8/win-unpacked`（runtime 60.9MB + `mewcode.jar` 84.5MB + `app.asar`）、`mewcode-0.1.0-portable.zip`（约 213MB）、`release5` 里的装配安装包（213MB，NSIS 装配失败，未打自解压）。手工验收：AC-E1…AC-E11 除托盘外均已走通（用户逐条验过）。
+
+**已知问题（重要）**
+1. **托盘图标在本机不可见**：`tray constructed destroyed=false`、图标 256×256 非空、任务栏设置里能看到 `Electron` 项（带 M 图标、开关「开」），但 `^` 里没有；`tray.getBounds()` 在 Windows 恒为 0（不可靠）；`displayBalloon` 气泡也不弹（AUMID 已改 `process.execPath`，仍不弹，疑似本机通知被系统拦截）。代码侧已尽力：exe 图标兜底、32px、2s 重建、气泡测试菜单。**不要继续在这台机器上猜**，checklist-m2 的 AC-E7 记“托盘对象创建成功、系统未显示”，继续主线。
+2. `shell.openPath`（文件/文件夹/explorer /select）在本机被安全软件拦，连 explorer 都报“Windows 无法访问指定设备”。已加**应用内日志窗口**（帮助 → 查看日志…）绕开 shell，这个可用。
+3. 便携版正在运行时不能覆盖解压（`app.asar` 被占用）——更新时要先关程序或解压到新目录。
+
+**打包/重打 asar 的方法（已验证）**：`cd desktop && npm run build` → `Copy-Item dist\*.js .cache\appstage\dist\` → `node node_modules\@electron\asar\bin\asar.js pack .cache\appstage release8\it9.asar` → 从 `release8\win-unpacked` robocopy 到新目录 → 用新 asar 覆盖 `resources\app.asar` → 拷贝 `data\.mewcode\config.yaml`。构建标记在 `src/main.ts` 的 `BUILD_STAMP`，每次改完换字符串方便用户确认版本。
+
+**环境变量坑**：Electron 下载需 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`；NSIS 需要把 TEMP 指到 D: 下可写目录（`makensis` 的 `!tempfile` 失败）；`electron-builder` 需 `CSC_IDENTITY_AUTO_DISCOVERY=false` + `ELECTRON_CACHE` 指向已解压的 electron 缓存；`signAndEditExecutable:false` 会跳过 rcedit（exe 版本信息仍是 “Electron”，所以托盘设置里显示 Electron）。
+
+**下一步**：① 提交当前日志窗口/托盘兜底改动；② Task 15：写 `scripts/accept-m2.ps1`（单实例、端口选择、健康检查、崩溃重启、打包产物结构）+ 跑通；③ Task 16：把 `checklist-m2.md` 里 AC-E1…AC-E11 的手工结果补齐（含托盘那条按上面口径）；④ 用最终 asar 重打 `win-unpacked` + 便携 zip + 安装包，更新 `00-progress.md` 后提交。
+
+## 阶段 2 收尾（2026-12-10，完成）
+
+上面交接里的「下一步」①–④ 已全部做完：
+
+- **自动验收**：`pwsh -File scripts/accept-m2.ps1 -Release release11` 六步 PASS——desktop 29 单测 + tsc + build、端口/令牌、后端冒烟（0.9s 到 `/healthz`、无令牌 401、带令牌 200、树杀后端口关闭）、单实例（第二实例退出）、产物结构（runtime/jar/asar/asar 内 logWindow+setup-preload、jar 内 `web/index.html`）、首启配置写盘。可单跑 `node desktop/scripts/smoke-backend.js <win-unpacked>`。
+- **单实例修复**（AC-E8 反馈）：`desktop/src/main.ts` 拿不到锁时改为 `app.exit(0)`，只有 `MEWCODE_ALLOW_MULTI=1` 才允许多开。
+- **产物 `desktop/release11/`**：`win-unpacked`（runtime 60.9MB + `mewcode.jar` 84,577,730B + `app.asar` 58,642B）、`mewcode-0.1.0-setup.exe` 213,674,396B、`mewcode-0.1.0-portable.zip` 259,941,179B。asar 已排除 `*.test.js`；`electron-builder.yml` 的 `files` 改为 `dist/**/*.js` + 排除测试。
+- **打包命令（干净可复现）**：`desktop` 下设 `ELECTRON_MIRROR`/`ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE`/`TEMP=TMP=desktop\.cache\tmp`/`CSC_IDENTITY_AUTO_DISCOVERY=false`，然后 `npx electron-builder --win nsis --config.directories.output=release11`；便携包用 `tar -a -c -f release11\mewcode-0.1.0-portable.zip -C release11\win-unpacked .`（先放入 `启动-mewcode.cmd`）。输出目录被占用会报 `app-builder.exe ... ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`，换新目录即可。
+- **托盘**：仍按环境限制记录（对象创建成功、系统不显示），checklist AC-E6 已写口径。
+- **验收结果**：`checklist-m2.md` 已按 `release17` 回填：自动 6 项全绿（desktop 35、前端 80、accept-m2 PASS）、手工 11/11（E6 托盘按环境限制）；`tasks-m2.md` 状态改为完成并追加 A4（accept-m2）/A5（单实例修复）。
+
+**下一步**：阶段 3（或先走一次合并收尾：requesting-code-review → verification-before-completion → finishing-a-development-branch）。
+
+## 阶段 2 评审修复（2026-12-10，合并前）
+
+按 `requesting-code-review` 的独立评审（结论「带修复合并」）修完再合：
+
+- **Critical 1 窗口生命周期**：`mainWindow` 关闭后置 null；加 `liveWindow()/showMainWindow()`；第二实例/托盘/崩溃弹窗都走存活窗口，没有就重开（不重复 spawn）；关窗即退出（`window-all-closed` → `shutdown`），`uncaughtException` 先 `taskkill /T` 后端再退。
+- **Critical 2 配置覆盖**：`setup.ts` 改为**合并**——只替换顶层 `providers:` 段，保留 `mcp_servers/hooks/permission_mode/sandbox` 等；先写 `.bak`，临时文件 + rename 原子落盘；补 2 条单测（含 MCP 保留、菜单改 Key 保留旧 Key）。
+- **Important**：WS 在 `onConnect` 校验 Origin（Javalin 升级不走 before 链），OriginPolicy 收紧为仅回环（去掉同 Host 与 `"null"`）；`window.ts` 导航改用 `new URL()` 白名单且外链仅 http(s)；托盘补 `resources/icon.png`（`build/icon.png` 生成并打包）+ 4 项菜单 + `getFileIcon` 兜底；`restartBackend` 加 `expectingExit` 与串行门，主动重启不再弹“后端已停止”；`setupWindow` 直接显示；`accept-m2.ps1` 按 mtime 选最新产物、校验 `window shown`、退出后无 `mewcode.jar` 残留、asar 无测试文件；`pickPort` 失败重试一次；`MEWCODE_ALLOW_MULTI` 仅开发态生效。
+- **验证**：desktop 34 单测 + `tsc` 0 错；`gradlew test --offline` 绿；`release13`（setup 213,680,483B）重建；`accept-m2 -Release release13` 6/6 PASS。
+- **文档**：`transport.md` 的 WS 鉴权/Origin/CSP 描述改成与实现一致；`checklist-m2.md` AC-E6 托盘改为“图标已打包、待用 release13 复验”，AC-E8 明确 `--no-sandbox` 兜底与“不声称 OS 沙箱已验证”。
+
+## 阶段 2 合并（2026-12-10）
+
+阶段 2 收尾完成：评审修复提交 `5ea57e0b`，合并提交 `cac878c0`（`feat/m2-electron` → `feat/m1-web`，`--no-ff`），合并后 desktop 34 单测 + `gradlew test --offline` 均绿，`feat/m2-electron` 已删除。
+
+- 产物：`desktop/release13/`（setup 213,680,483B、win-unpacked、`resources/icon.png`），`accept-m2 -Release release13` 6/6 PASS。
+- 待用户复验（唯一）：用 release13 看托盘图标/菜单是否显示（若仍不显示，按环境限制记）。
+- 下一步：阶段 3（差异化功能）或先处理阶段 3 规划。
+
+### 2026-12-10 直接双击 exe 闪退（用户反馈）
+
+- 现象：`release13\win-unpacked\mewcode.exe` 双击无反应。实测 exit code `0x80000003`（Chromium 沙箱崩溃，扫描/虚拟化环境常见），带 `--no-sandbox` 则正常。
+- 根因：崩溃发生在 JS 执行前，`main.ts` 的 relaunch 兜底救不了；`win-unpacked` 目录里没有快捷方式，双击就是裸 exe。
+- 修复：`electron-builder.yml` 增加 `extraFiles: scripts/双击这里启动-mewcode.cmd → 启动-mewcode.cmd`（输出名不带"双击这里"），`release14` 的 `win-unpacked` 根目录已有该脚本；安装包快捷方式本来就带 `--no-sandbox`。
+- 结论：解包目录请用 `启动-mewcode.cmd`（或命令行 `mewcode.exe --no-sandbox`）；安装版用桌面/开始菜单快捷方式。
+
+### 2026-12-10 首启填完 Key 后无主窗口（用户反馈，release14）
+
+- 现象：设置窗里输完 API Key 保存后，应用退出/没有主窗口出现。
+- 根因：`showSetupWindow` 在 `win.close()` 之前就 `resolve`，主流程随即 `liveWindow()` 拿到正在关闭的设置窗并 `loadURL` 进它；设置窗关闭触发 `window-all-closed` → `shutdown()`（此时主窗口尚未创建），应用被退掉。
+- 修复：`setupWindow.ts` 改为监听 `closed` 事件后再 resolve（保证返回时设置窗已销毁）；`main.ts` 增加 `mainWindowReady`，`window-all-closed` 只在主窗口建好后退出；首启流程补 `setup required / setup result / starting backend` 日志。
+- 产物：`desktop/release15/`（desktop 34 单测 + tsc 绿，setup 213,681,014B）。
+
+### 2026-12-10 首启填 Key 后无窗口（已确认修复）
+
+- 用户填完 Key 后实际已成功：日志 `setup required` → `setup result=saved` → `starting backend` → `page loaded`，`data\.mewcode\config.yaml` 已写，SSE 已连上。此前"没反应"的那次是双击了 `mewcode.exe`（沙箱崩溃且日志还没写，所以无痕迹）。
+- 防呆：`win-unpacked` 里输出 `启动-mewcode.cmd`（源文件 `scripts/双击这里启动-mewcode.cmd`），带 `--no-sandbox`；`mewcode.lnk` 是 release15 的手工产物，后续版本不再生成。
+
+### 观察项（记入阶段 3 再决定，2026-12-10 用户拍板）
+
+- **`--no-sandbox` 自动降级启动器**：目前安装包快捷方式恒带 `--no-sandbox`（兼容"Chromium 沙箱起不来"的机器，如本机 `0x80000003`）。代价是所有机器都关沙箱。阶段 3 可改为：快捷方式正常启动，外层启动器检测退出码 `0x80000003` 后用带参方式重启，正常机器保持沙箱开启。用户 2026-12-10 决定：先按现状（方案 1）走，此项留到阶段 3。
+- 卸载器由 electron-builder 生成：安装目录下 `Uninstall mewcode.exe`，并出现在「设置 → 应用」里；`deleteAppDataOnUninstall` 未开，用户目录 `~/.mewcode`（会话/配置）卸载后保留，需要彻底清理就手删。
+
+### 2026-12-10 安装包观感问题（用户反馈，release15 安装）
+
+1. 目录页默认 `D:\`：electron-builder 的 `instFilesPre` 会在安装前自动补 `mewcode` 子目录（`$INSTDIR` 不含 app 名时 `StrCpy $INSTDIR "$INSTDIR\mewcode"`），所以实际装到 `D:\mewcode`；但目录页字段仍显示用户选的 `D:\`。若要"页面里就显示补全后的路径"，需要 `customPageAfterChangeDir` 自绘页面，待定。
+2. 图标黑边：`build/icon.png` 是不透明黑底 → 已重绘为透明底蓝圆 + 白色 M；新增 `build/icon.ico`（16/24/32/48/64/128/256，PNG 压缩项）。
+3. 安装明细为空：`SetDetailsPrint` 原来放在 `customHeader`（全局作用域，NSIS 报 `not valid outside Section or Function`）→ 移到 `preInit`（.onInit 内），并在 `customInstall` 打印目录/快捷方式。
+4. 快捷方式图标是 Electron 默认：`CreateShortCut` 增加 `IconFile "$INSTDIR\resources\icon.ico"`，`extraResources` 同时带 `icon.ico`；`win.icon: build/icon.ico`。
+5. exe 图标/版本：`signAndEditExecutable:false` 时 electron-builder 不做 rcedit。现已脚本化：`electron-builder.yml` 增加 `afterPack: scripts/afterPack.js`，用 `desktop\.cache\builder\winCodeSign\<hash>\rcedit-x64.exe` 自动写 icon/FileDescription/ProductName/FileVersion（缓存缺失则跳过并打印提示）；图标源改为入库的 `desktop/assets/icon.ico|png`。此前手工 `--win dir` → rcedit → `--prepackaged` 的步骤保留在 `release16` 记录里，仅作历史。实测 exe VersionInfo 为 `mewcode / mewcode / 0.1.0`。
+- 产物：`desktop/release16/mewcode-0.1.0-setup.exe`（213,693,652B）。
+6. 主题：顶部原生菜单栏与深色界面不一致；用户要求"跟随系统 + 可自选黑白"。待实现（`nativeTheme.themeSource` + 前端 Mantine colorScheme + 视图菜单）。
+
+### 2026-12-10 外观菜单与安装页结论
+
+- 主题：`desktop/src/config.ts` 增 `themeSource`（system/light/dark，默认 system）；`main.ts` 启动时 `nativeTheme.themeSource = config.themeSource`，视图 → 外观 → 跟随系统/浅色/深色 三选一，切换即写配置并重建菜单；前端 `App.tsx` 改为 Mantine `defaultColorScheme="auto"`（`?theme=light|dark` 可强制），由 `prefers-color-scheme` 驱动，浏览器模式同样生效。该次测试：前端 79 项、桌面 34 项绿（2026-12-10 复跑为前端 80、桌面 35）。
+- 自绘目录页：electron-builder 的 `customPageAfterChangeDir` 钩子在本版本**不可用**——生成的脚本里 `!include installer.nsh` 排在 `assistedInstaller.nsh` 之后，钩子做 `!ifmacrodef` 时宏还没定义（加 `!warning` 探针确认从未展开），且宏在 `customHeader` 里展开只能插到 finish 页之后。结论：要么改 `node_modules` 模板（打包脚本打补丁，脆弱），要么保持现状。**现状**：目录页仍显示用户选的父目录，实际安装目录 = 父目录\mewcode，安装明细页会打印 `安装目录: …`。
+- `release17` 产物：`mewcode-0.1.0-setup.exe` 213,694,022B（带主题切换 + 新图标）。
+
+### 2026-12-10 第二轮评审修复（fork 增量）与 release19
+
+评审对象 `5ea57e0b..6c10a40e`（fork 新增的主题/图标/首启竞态），结论「修完再关账」。本轮改动：
+
+- **Critical 启动失败空壳**：`startBackend` 失败且没有存活主窗口时（首启设置刚结束/窗口已关），原来只 `showErrorBox` 然后留在后台占单实例锁。现改为：先 `stopBackend` 回收失败子进程，提示一次后 `app.exit(1)`（`desktop/src/main.ts:479-497`）。
+- **浅色主题可读性**：`Markdown` 代码块底色改 `light-dark(gray-1, dark-8)` + 默认边框；用户气泡文字 `c="white"`；错误/重试/已提交/ErrorBoundary 颜色改 `light-dark(...)`；思考块左边线改 `--mantine-color-default-border`。覆盖桌面浅色与浏览器浅色两种场景。
+- **图标入库**：图标移到 `desktop/assets/icon.png|ico`（`.gitignore` 删除失效的 `!desktop/build/icon.png` 取反），`electron-builder.yml`/`assets.ts` 指向新路径；新增 `afterPack: scripts/afterPack.js`，用缓存 rcedit 自动写 exe 图标/版本，**打包链路可复现**（`release18` 实测 VersionInfo `mewcode/mewcode/0.1.0`，不再依赖手工步骤）。
+- **验收记录纠错**：前端实际 **80** 项（此前误记 34）、桌面 **35** 项；AC-E8 补上「主进程 `app.relaunch` 兜底 + `MEWCODE_SANDBOX=1` 关闭」的真实机制；安装器文档名改为 `启动-mewcode.cmd`；`installer.nsh` 删除无效的 `preInit`，保留 `customHeader` 的 `ShowInstDetails show`。
+- **补测**：`config.test.ts` 增 `themeSource` 非法值回退；`theme.test.ts` 增 `resolveColorScheme` 边界。当前 desktop 35、前端 80、`tsc` 0 错。
+- **产物 `release19`**：`mewcode-0.1.0-setup.exe` 213,694,081B（含修复后的前端 jar 84,577,601B）；`accept-m2 -Release release19` PASS 6/6；`release18\win-unpacked` 用于 afterPack 链路验证，可删。
+- 说明：`release19\win-unpacked\data` 若在人工启动后出现，属运行时用户数据，不是安装包内容；打 NSIS 前应清掉。
+
+### 2026-12-10 他机安装：首次点下一步未响应，重试正常；明细仍为空
+
+- 现象：另一台电脑装 `release17`，第一次在「安装选项」页点下一步后窗口 "(未响应)"，强杀后重试一次正常完成。判定为**未签名 213MB 安装包首次运行时被杀软/Defender 全量扫描**造成的阻塞，不是脚本死锁（脚本里没有会阻塞的网络/驱动扫描逻辑，且重试即好）。
+- 安装明细：electron-builder 的 `installSection.nsh:6` 在非静默安装里强制 `SetDetailsPrint none`，解压阶段（`installApplicationFiles`）不输出任何行；`customInstall` 在解压之后才执行，所以明细区在进度条走完前是空的，完成后才打印「安装目录/快捷方式/完成」。要解压过程中逐文件滚动，只能改 `node_modules` 模板（NsisTarget 注入点），不值得。
+- 结论：改为在完成页显示信息（现状），不再追解压过程明细。
+
+### 2026-12-11 关账前 minor 修复与 release20
+
+第二轮评审遗留的三项观感/健壮性问题已修（用户要求修好再合并）：
+
+- **浅色底色**：`desktop/src/window.ts` 的加载底色按 `nativeTheme.shouldUseDarkColors` 取 `#f8f9fa`/`#1a1b1e`；`logWindow.ts`/`setupWindow.ts` 改为 CSS 变量 + `prefers-color-scheme`，浅色模式下不再是深色底。
+- **`?theme=` 强制**：`App.tsx` 解析到明确的 `light|dark` 时用 `forceColorScheme`（否则 `defaultColorScheme="auto"`），不再被 localStorage 旧值盖掉；`index.html` 在首屏渲染前按 URL/localStorage/系统偏好写入 `data-mantine-color-scheme`，消除闪烁。
+- **设置窗并发**：`setupWindow.ts` 用模块级 `active` 串行化，重复调用聚焦已有窗口并复用同一个 Promise，避免两个窗口抢 `setup:save`/`setup:pick-dir` 的 IPC channel。
+- 验证：desktop 35、frontend 80、`tsc` 0 错；jar 84,577,968B（含新 `index.html` 首屏脚本）；`release20` setup 213,694,436B、portable zip 264,548,291B；`accept-m2 -Release release20` PASS 6/6。
+- 提交后合并到 `main`（`--no-ff`），删除 `feat/m1-web`。

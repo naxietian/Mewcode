@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { Timeline } from './Timeline';
+import type { Block } from '../stores/reduce';
+
+function b(partial: Partial<Block> & Pick<Block, 'kind'>): Block {
+  return { id: partial.id ?? 'x', ...partial } as Block;
+}
+
+function renderTimeline(blocks: Block[]) {
+  return render(
+    <MantineProvider>
+      <Timeline blocks={blocks} />
+    </MantineProvider>,
+  );
+}
+
+describe('Timeline（时间线渲染）', () => {
+  it('空时间线给出空态', () => {
+    renderTimeline([]);
+    expect(screen.getByText('还没有消息，发一句话开始')).toBeInTheDocument();
+  });
+
+  it('用户消息与助手 Markdown 都上屏', () => {
+    renderTimeline([
+      b({ id: 'u1', kind: 'user', text: '你好' }),
+      b({ id: 'a1', kind: 'assistant', text: '**加粗** 与代码' }),
+    ]);
+    expect(screen.getByText('你好')).toBeInTheDocument();
+    expect(screen.getByText('加粗')).toBeInTheDocument();
+  });
+
+  it('思考块默认折叠，点开可见内容', async () => {
+    renderTimeline([b({ id: 't1', kind: 'thinking', text: '先想一下' })]);
+    expect(screen.getByText('思考')).toBeInTheDocument();
+    expect(screen.queryByText('先想一下')).not.toBeInTheDocument();
+    screen.getByText('思考').click();
+    expect(await screen.findByText('先想一下')).toBeInTheDocument();
+  });
+
+  it('工具块显示工具名与结果', () => {
+    renderTimeline([
+      b({ id: 'tool1', kind: 'tool', toolId: 't1', toolName: 'ReadFile', output: '文件内容' }),
+    ]);
+    expect(screen.getByText('ReadFile')).toBeInTheDocument();
+    expect(screen.getByText('文件内容')).toBeInTheDocument();
+  });
+
+  it('错误/压缩/重试各成一块', () => {
+    renderTimeline([
+      b({ id: 'e1', kind: 'error', text: '超时了' }),
+      b({ id: 'c1', kind: 'compact', text: '上下文已压缩' }),
+      b({ id: 'r1', kind: 'retry', retry: { reason: '限流', waitMs: 2000 } }),
+    ]);
+    expect(screen.getByText('超时了')).toBeInTheDocument();
+    expect(screen.getByText('上下文已压缩')).toBeInTheDocument();
+    expect(screen.getByText(/限流/)).toBeInTheDocument();
+  });
+});

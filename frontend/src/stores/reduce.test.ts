@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { emptyStream, reduceEvent, type Block } from './reduce';
+import type { Envelope, EventType } from '../types/protocol';
+
+function ev(type: EventType, data: Record<string, unknown>, seq = 1): Envelope {
+  return { type, seq, sessionId: 's1', ts: 0, data };
+}
+
+const b = (blocks: Block[]) => emptyStream(blocks);
+
+describe('reduceEvent（事件 → 时间线块）', () => {
+  it('连续 stream_text 合并成一个 assistant 块', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('stream_text', { text: '你' }));
+    s = reduceEvent(s, ev('stream_text', { text: '好' }));
+    expect(s.blocks).toHaveLength(1);
+    expect(s.blocks[0]).toMatchObject({ kind: 'assistant', text: '你好' });
+  });
+
+  it('thinking_text 与正文各成一块，互不串', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('thinking_text', { text: '想' }));
+    s = reduceEvent(s, ev('stream_text', { text: '说' }));
+    s = reduceEvent(s, ev('thinking_text', { text: '再想' }));
+    expect(s.blocks.map((x) => x.kind)).toEqual(['thinking', 'assistant', 'thinking']);
+    expect(s.blocks.map((x) => x.text)).toEqual(['想', '说', '再想']);
+  });
+
+  it('tool_use 与 tool_result 按 toolId 配对，保持调用顺序', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('tool_use', { toolId: 't1', toolName: 'ReadFile', args: { path: 'a' } }));
+    s = reduceEvent(s, ev('tool_use', { toolId: 't2', toolName: 'Bash', args: { cmd: 'ls' } }));
+    s = reduceEvent(
+      s,
+      ev('tool_result', { toolId: 't1', toolName: 'ReadFile', output: 'hello', isError: false, elapsed: 12 }),
+    );
+    expect(s.blocks).toHaveLength(2);
+    expect(s.blocks[0]).toMatchObject({ kind: 'tool', toolId: 't1', output: 'hello', elapsed: 12 });
+    expect(s.blocks[1]).toMatchObject({ kind: 'tool', toolId: 't2' });
+  });
+
+  it('file_change 挂到对应工具块；找不到就独立成块', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('tool_use', { toolId: 't1', toolName: 'EditFile', args: {} }));
+    s = reduceEvent(
+      s,
+      ev('file_change', { path: 'a.java', kind: 'modify', before: 'x', after: 'y', toolId: 't1' }),
+    );
+    s = reduceEvent(
+      s,
+      ev('file_change', { path: 'b.java', kind: 'create', before: '', after: 'z', toolId: 't9' }),
+    );
+    expect(s.blocks.filter((x) => x.kind === 'tool')).toHaveLength(2);
+    expect(s.blocks[0]?.fileChange).toMatchObject({ path: 'a.java' });
+    expect(s.blocks[1]?.fileChange).toMatchObject({ path: 'b.java' });
+  });
+
+  it('permission_request 与 ask_user 各自成卡，带原始 payload', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('permission_request', { id: 'perm_1', toolName: 'Bash', description: '跑 ls' }));
+    s = reduceEvent(s, ev('ask_user', { id: 'ask_2', questions: [{ question: '选哪个' }] }));
+    expect(s.blocks).toHaveLength(2);
+    expect(s.blocks[0]).toMatchObject({ kind: 'permission', permission: { id: 'perm_1' } });
+    expect(s.blocks[1]).toMatchObject({ kind: 'question', questions: [{ question: '选哪个' }] });
+  });
+
+  it('clear 清空时间线', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('stream_text', { text: 'x' }));
+    s = reduceEvent(s, ev('clear', {}));
+    expect(s.blocks).toEqual([]);
+  });
+
+  it('切换会话的历史回放：用户/助手消息各成块', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('replay_user', { text: '你好' }));
+    s = reduceEvent(s, ev('replay_assistant', { text: '在的' }));
+    expect(s.blocks).toHaveLength(2);
+    expect(s.blocks[0]).toMatchObject({ kind: 'user', text: '你好' });
+    expect(s.blocks[1]).toMatchObject({ kind: 'assistant', text: '在的' });
+  });
+
+  it('未知/控制类事件不产生块', () => {
+    const s = reduceEvent(b([]), ev('pong', {}));
+    expect(s.blocks).toEqual([]);
+  });
+});

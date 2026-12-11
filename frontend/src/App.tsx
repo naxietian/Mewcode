@@ -1,0 +1,349 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Box, MantineProvider, Text } from '@mantine/core';
+import { Shell, type LinkState } from './components/Shell';
+import { Timeline } from './components/Timeline';
+import { Composer } from './components/Composer';
+import { Banner } from './components/Banner';
+import { StatusBar } from './components/StatusBar';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Connection } from './lib/connection';
+import { createApi, ApiError } from './lib/api';
+import { readToken, stripToken } from './lib/token';
+import { decide, type Decision } from './lib/approval';
+import { useSessionStore } from './stores/session';
+import { useStreamStore } from './stores/stream';
+import { useUiStore } from './stores/ui';
+import { resolveColorScheme, theme } from './theme';
+import type { Answer } from './components/QuestionCard';
+import type { CommandsPayload } from './types/protocol';
+
+// 桌面壳用 nativeTheme 控制 prefers-color-scheme；浏览器可用 ?theme=light|dark 强制（压过 localStorage）。
+const requestedScheme = resolveColorScheme(new URLSearchParams(window.location.search).get('theme'));
+const schemeProps =
+  requestedScheme === 'auto'
+    ? ({ defaultColorScheme: 'auto' } as const)
+    : ({ forceColorScheme: requestedScheme } as const);
+
+export default function App() {
+  const [seed] = useState(() => Number(new URLSearchParams(window.location.search).get('seed') ?? 0));
+  const [token] = useState(() => {
+    const t = readToken(window.location.search);
+    if (t) window.history.replaceState(null, '', `${window.location.pathname}${stripToken(window.location.search)}`);
+    return t;
+  });
+  const [link, setLink] = useState<LinkState>('offline');
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  const [banner, setBanner] = useState<string | null>(null);
+
+  const currentId = useSessionStore((s) => s.currentId);
+  const setSessions = useSessionStore((s) => s.setSessions);
+  const setCurrent = useSessionStore((s) => s.setCurrent);
+  const blocks = useStreamStore((s) => s.blocks);
+  const apply = useStreamStore((s) => s.apply);
+  const pushLocal = useStreamStore((s) => s.pushLocal);
+  const commands = useUiStore((s) => s.commands);
+  const setCommands = useUiStore((s) => s.setCommands);
+  const setPhase = useUiStore((s) => s.setPhase);
+  const setLastError = useUiStore((s) => s.setLastError);
+  const phase = useUiStore((s) => s.phase);
+  const usage = useUiStore((s) => s.usage);
+  const setUsage = useUiStore((s) => s.setUsage);
+
+  const api = useMemo(() => createApi(token), [token]);
+  const connRef = useRef<Connection | null>(null);
+  /** 服务端当前活跃会话；与 currentId 不一致时先 activate 再连 SSE。 */
+  const serverSessionRef = useRef<string | null>(null);
+  const blocksRef = useRef(blocks);
+  blocksRef.current = blocks;
+
+  // 1) 会话列表：拿到"服务端当前会话"，首次进入时把它设为 currentId
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await api.listSessions();
+        if (cancelled) return;
+        setSessions(list);
+        const active = list.find((s) => s.current)?.sessionId ?? null;
+        serverSessionRef.current = active;
+        if (!useSessionStore.getState().currentId) {
+          const id = active ?? list[0]?.sessionId ?? null;
+          if (id) setCurrent(id);
+        }
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) setLink('unauthorized');
+      }
+      if (!cancelled) {
+        void api
+          .healthz()
+          .then(() => setLink((l) => (l === 'offline' ? 'reconnecting' : l)))
+          .catch(() => setLastError('无法连接后端，请确认 mewcode --remote 已启动'));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, api, setSessions, setCurrent, setLastError]);
+
+  // 2) 当前会话：切换 → activate → 拉历史 → 从最新 seq 接 SSE
+  useEffect(() => {
+    if (!token || !currentId) return;
+    let cancelled = false;
+    setDecisions({});
+    setPhase('idle');
+
+    async function refreshSessions() {
+      try {
+        const list = await api.listSessions();
+        if (!cancelled) setSessions(list);
+      } catch {
+        /* 列表刷新失败不打断对话 */
+      }
+    }
+
+    const conn = new Connection({
+      token,
+      onEvent: (env) => {
+        if (env.type === 'commands') {
+          const payload = env.data as unknown as CommandsPayload;
+          setCommands((payload.commands ?? []).map((c) => ({ name: c.name, description: c.description ?? '' })));
+          return;
+        }
+        if (env.type === 'usage') {
+          const u = env.data as { inputTokens?: number; outputTokens?: number };
+          setUsage({ input: u.inputTokens ?? 0, output: u.outputTokens ?? 0 });
+          return;
+        }
+        if (env.type === 'stream_text') setPhase('streaming');
+        if (env.type === 'turn_complete' || env.type === 'loop_complete') {
+          setPhase('idle');
+          void refreshSessions();
+        }
+        apply(env);
+      },
+      onStatus: (s) => {
+        if (s === 'unauthorized') {
+          setLink('unauthorized');
+          return;
+        }
+        setLink(s === 'open' ? 'online' : 'reconnecting');
+        if (s === 'connecting' && blocksRef.current.length > 0) setBanner('连接断开，正在重连…');
+        if (s === 'open') setBanner(null);
+      },
+      onResync: () => setBanner('事件出现缺口，正在重新同步…'),
+    });
+    connRef.current = conn;
+
+    void (async () => {
+      try {
+        if (serverSessionRef.current !== currentId) {
+          const switched = await api.activateSession(currentId);
+          serverSessionRef.current = switched.sessionId;
+        }
+        useStreamStore.getState().reset();
+        setUsage(null);
+        const history = await api.history(currentId);
+        if (cancelled) return;
+        history.events.forEach((env) => apply(env));
+        // 刷新/切会话后保留最近一次用量（否则状态栏回到"用量 —"）
+        for (let i = history.events.length - 1; i >= 0; i--) {
+          const env = history.events[i]!;
+          if (env.type === 'usage') {
+            const u = env.data as { inputTokens?: number; outputTokens?: number };
+            setUsage({ input: u.inputTokens ?? 0, output: u.outputTokens ?? 0 });
+            break;
+          }
+        }
+        // 刷新后旧审批/追问卡按服务端结算记录置灰，按钮不再出现
+        const settled: Record<string, Decision> = {};
+        for (const [id, verdict] of Object.entries(history.settledPermissions ?? {})) {
+          settled[id] = verdict === 'deny' ? 'deny' : 'allow';
+        }
+        for (const id of Object.keys(history.settledQuestions ?? {})) {
+          settled[id] = 'settled';
+        }
+        setDecisions(settled);
+        conn.start(history.seq);
+      } catch (e) {
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 401) {
+          setLink('unauthorized');
+          return;
+        }
+        if (e instanceof ApiError && e.status === 409) {
+          setBanner('上一轮还在执行，等它结束再切换会话');
+          // 切换没生效：把侧栏选中项退回服务端仍在跑的会话，否则界面与实际会话不一致
+          if (serverSessionRef.current) setCurrent(serverSessionRef.current);
+          return;
+        }
+        setLastError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      conn.stop();
+      connRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, currentId]);
+
+  async function handleSend(text: string) {
+    if (!token) return;
+    try {
+      await api.sendMessage(text);
+      setLastError(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setBanner('上一轮还在执行，等它结束再发');
+        return;
+      }
+      const msg = e instanceof Error ? e.message : String(e);
+      setLastError(msg);
+      pushLocal({ kind: 'error', text: `发送失败：${msg}` });
+    }
+  }
+
+  async function handleNewSession() {
+    try {
+      const created = await api.createSession();
+      serverSessionRef.current = created.sessionId;
+      setCurrent(created.sessionId);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setBanner('上一轮还在执行，等它结束再新建会话');
+        return;
+      }
+      setLastError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function handleDecide(id: string, decision: Decision) {
+    setDecisions((d) => decide({ decided: d }, id, decision).decided);
+    try {
+      await api.settleApproval(id, decision);
+    } catch (e) {
+      // 409 = 已经在别处结算（幂等），不算失败
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/already_settled|409/.test(msg)) setLastError(`审批提交失败：${msg}`);
+    }
+  }
+
+  function handleAnswer(id: string, answers: Answer[]) {
+    // 后端 AskUserTool 要 {问题: 答案} 的 map；发数组会被 Jackson 当 List 而静默丢弃
+    const payload = Object.fromEntries(answers.map((a) => [a.question, a.answer]));
+    // 后端 WS 帧格式是 {type, data}；漏掉 data 这层，服务端会当空帧静默丢弃
+    const sent = connRef.current?.sendUp({ type: 'ask_user_response', data: { id, answers: payload } });
+    if (!sent) {
+      setLastError('连接已断开，答案还没发出——等顶部显示"已连接"后再点提交');
+      return;
+    }
+    setDecisions((d) => decide({ decided: d }, id, 'allow').decided);
+  }
+
+  /** 停止当前生成：后端打断 streamThread，已生成内容保留。 */
+  function handleStop() {
+    const sent = connRef.current?.sendUp({ type: 'cancel' });
+    if (!sent) {
+      setLastError('连接已断开，停止指令还没发出');
+      return;
+    }
+    // 先本地收尾：不等后端回 loop_complete，"停止"立即变回"发送"，可以接着聊
+    setPhase('idle');
+  }
+
+  /** 压测：往时间线灌 n 个本地工具块（只影响前端，不发给后端）。 */
+  function seedBlocks(n: number) {
+    for (let i = 0; i < n; i++) {
+      const id = `${Date.now()}-${i}`;
+      pushLocal({ kind: 'tool', toolId: `seed-${id}`, toolName: 'Bash', args: { command: 'echo seed' }, output: 'ok', elapsed: 1 });
+    }
+  }
+
+  // 压测入口：?seed=1000 打开时自动灌 1000 块（侧栏按钮已按用户要求移除）
+  useEffect(() => {
+    if (seed) seedBlocks(seed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed]);
+
+  // 浏览器告诉我们断网/恢复时立刻反映到徽章，不等 SSE 心跳超时
+  useEffect(() => {
+    const offline = () => setLink('reconnecting');
+    const online = () => {
+      setLink('reconnecting');
+      connRef.current?.reconnect();
+    };
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    return () => {
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
+    };
+  }, []);
+
+  if (!token) {
+    return (
+      <MantineProvider theme={theme} {...schemeProps}>
+        <Box p="xl">
+          <Text fw={700} mb="xs">
+            mewcode web
+          </Text>
+          <Text size="sm" c="dimmed">
+            缺少访问令牌：请用启动日志里的完整地址打开（形如 http://127.0.0.1:5200/?token=…），或先设置 localStorage 的 mewcode.token。
+          </Text>
+        </Box>
+      </MantineProvider>
+    );
+  }
+
+  if (link === 'unauthorized') {
+    return (
+      <MantineProvider theme={theme} {...schemeProps}>
+        <Box p="xl">
+          <Text fw={700} mb="xs">
+            令牌无效或已过期
+          </Text>
+          <Text size="sm" c="dimmed" mb="sm">
+            后端每次启动都会换新令牌。请复制启动日志里的
+            <Text component="span" ff="monospace" size="sm">
+              {' Remote UI: http://127.0.0.1:<端口>/?token=… '}
+            </Text>
+            整行打开（旧页面地址里的令牌已失效）。
+          </Text>
+          <Text size="sm" c="dimmed">
+            如果是从旧标签页刷新过来的，本地缓存的令牌不会自动更新——关掉这个标签，用新地址重开即可。
+          </Text>
+        </Box>
+      </MantineProvider>
+    );
+  }
+
+  return (
+    <MantineProvider theme={theme} {...schemeProps}>
+      <ErrorBoundary>
+        <Shell
+          link={link}
+          onNewSession={() => void handleNewSession()}
+          footer={
+            <>
+              <StatusBar sessionId={currentId} blocks={blocks.length} usage={usage} />
+              <Composer
+                onSend={handleSend}
+                onStop={handleStop}
+                streaming={phase === 'streaming'}
+                commands={commands}
+                disabled={!currentId}
+              />
+            </>
+          }
+        >
+          <Banner text={banner} />
+          <Box onClick={() => undefined} style={{ height: 'calc(100% - 40px)' }}>
+            <Timeline blocks={blocks} decisions={decisions} onDecide={handleDecide} onAnswer={handleAnswer} />
+          </Box>
+        </Shell>
+      </ErrorBoundary>
+    </MantineProvider>
+  );
+}

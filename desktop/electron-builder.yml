@@ -1,0 +1,64 @@
+# 阶段 2 打包：Electron 壳 + jlink 运行时 + 同一个 fat jar。
+# 数据面仍由 jar 提供，壳只负责进程/窗口；不放宽任何安全开关。
+appId: com.mewcode.desktop
+productName: mewcode
+copyright: mewcode
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*.js
+  - '!dist/**/*.test.js'
+  - package.json
+
+extraResources:
+  # jlink 产物：main.ts 里按 resources/runtime/bin/java.exe 找
+  - from: build/jre
+    to: runtime
+  # 前端已打进 jar 的 web/，这里只放 jar，避免重复拷 frontend/dist
+  - from: ../build/libs/mewcode.jar
+    to: mewcode.jar
+  # 托盘/窗口图标：assets.ts 按 resources/icon.png 找；图标源文件已入库（desktop/assets，gitignore 不再吞）
+  - from: assets/icon.png
+    to: icon.png
+  # 快捷方式图标：安装脚本用 IconFile 指向它，避免落到 Electron 默认图标
+  - from: assets/icon.ico
+    to: icon.ico
+
+# win-unpacked 根目录的启动脚本：直接双击 mewcode.exe 在本机会因 Chromium 沙箱
+# 0x80000003 闪退（崩溃早于 JS，代码里补参数来不及）；安装包的快捷方式已带参数。
+extraFiles:
+  - from: scripts/双击这里启动-mewcode.cmd
+    to: 启动-mewcode.cmd
+
+asar: true
+
+# 打完后补 exe 图标/版本（见 scripts/afterPack.js）
+afterPack: scripts/afterPack.js
+
+win:
+  icon: assets/icon.ico
+  # 不签名；exe 的图标/版本由 scripts/afterPack.js 用缓存 rcedit 补
+  # （electron-builder 自带的 rcedit 步骤要解压 winCodeSign，这台机器上 7z 会失败）。
+  # 干净机器若 .cache 里没有 rcedit，afterPack 会跳过并打印提示。
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: false
+  createStartMenuShortcut: false
+  include: scripts/installer.nsh
+  runAfterFinish: false
+  shortcutName: mewcode
+  uninstallDisplayName: mewcode
+
+publish: null
