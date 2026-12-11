@@ -4,11 +4,11 @@
 > 自动项由 `scripts/accept-m3.ps1` 覆盖；手工项按下面编号逐条做，**每条都给了可直接粘贴的话术**。
 > 结果直接填最后一节表格；❌ 的项附截图 + 日志。
 
-## 0. 自动验收
+## 0. 自动验收（过）
 
 ```powershell
 cd D:\develop\mewcode-java
-pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release24
+pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release25
 ```
 
 期望：`PASS 4/4`
@@ -17,14 +17,14 @@ pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release24
 3. 启动器：`launcher.test.ts` 绿，产物 zip 内含 `启动-mewcode.cmd`
 4. 回归：`gradlew test`、前端 `vitest`、desktop `vitest` 全绿
 
-> 2026-12-11 实跑（`release24`）：`PASS 4/4`；`accept-m1` 7/7；`accept-m2` PASS；前端 92 项、desktop 40 项、后端全量绿。
+> 2026-12-11 实跑（`release25`）：`PASS 4/4`；`accept-m1` 7/7；`accept-m2` PASS；前端 92 项、desktop 40 项、后端全量绿。
 > 手工项 AC-M3-1…5 需要你在打包版上做，步骤见下。
 
 ---
 
 ## AC-M3-1 重启不丢（历史持久化）
 
-**准备**：用打包版 `release24\win-unpacked\启动-mewcode.cmd` 启动，确认工作区是 `D:\develop\mewcode-test`（或任意固定目录）。
+**准备**：用打包版 `release25\win-unpacked\启动-mewcode.cmd` 启动，确认工作区是 `D:\develop\mewcode-test`（或任意固定目录）。
 
 **发给 AI 的话（第 1 轮）**：
 ```
@@ -88,7 +88,7 @@ timeout 参数设为 3 秒。
 
 **4.1 正常机器（应直接成功，不降级）**
 ```powershell
-cd D:\develop\mewcode-java\desktop\release24\win-unpacked
+cd D:\develop\mewcode-java\desktop\release25\win-unpacked
 .\启动-mewcode.cmd
 ```
 **看**：窗口正常出现；`main.log` 里没有 `--no-sandbox` 相关重试。
@@ -96,7 +96,7 @@ cd D:\develop\mewcode-java\desktop\release24\win-unpacked
 **4.2 强制降级（模拟 0x80000003）**
 ```powershell
 $env:MEWCODE_FORCE_SANDBOX_FAIL = "1"
-cd D:\develop\mewcode-java\desktop\release24\win-unpacked
+cd D:\develop\mewcode-java\desktop\release25\win-unpacked
 .\启动-mewcode.cmd
 Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 ```
@@ -127,7 +127,7 @@ Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 
 ```powershell
 pwsh -NoProfile -File scripts/accept-m1.ps1
-pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release24
+pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release25
 ```
 
 **看**：两个脚本都 PASS；打包版仍能冷启动 ≤5s、单实例、退出无残留。

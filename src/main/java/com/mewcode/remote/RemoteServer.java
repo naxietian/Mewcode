@@ -265,12 +265,16 @@ public class RemoteServer {
                     if (!target.equals(sessionId)) {
                         var messages = SessionManager.loadSession(System.getProperty("user.dir"), target);
                         if (messages.isEmpty()) {
-                            ctx.status(404).json(Map.of("error", "unknown_session"));
-                            return;
+                            // 空会话还没落盘（新建后没发消息就切走/重启）：当成新建同 id 的空会话，
+                            // 而不是 404 让前端卡在"重连中"
+                            var previous = sessionId;
+                            switchToSession(target, List.of());
+                            log("切换会话 %s -> %s（空会话，新建）", previous, sessionId);
+                        } else {
+                            String previous = sessionId;
+                            switchToSession(target, messages);
+                            log("切换会话 %s -> %s（回放 %d 条）", previous, sessionId, messages.size());
                         }
-                        String previous = sessionId;
-                        switchToSession(target, messages);
-                        log("切换会话 %s -> %s（回放 %d 条）", previous, sessionId, messages.size());
                     }
                     ctx.json(Map.of("sessionId", sessionId, "seq", hub.latestSeq()));
                 })
@@ -1125,7 +1129,7 @@ public class RemoteServer {
         for (var s : SessionManager.listSessions(workDir)) {
             list.add(Map.of(
                     "sessionId", s.id(),
-                    "title", s.firstMessage() == null ? "" : s.firstMessage(),
+                    "title", s.firstMessage() == null ? "新会话" : s.firstMessage(),
                     "messageCount", s.messageCount(),
                     "updatedAt", s.modTime() == null ? 0L : s.modTime().toEpochMilli(),
                     "current", s.id().equals(sessionId)));
@@ -1133,7 +1137,7 @@ public class RemoteServer {
         if (list.stream().noneMatch(m -> Boolean.TRUE.equals(m.get("current")))) {
             list.add(0, Map.of(
                     "sessionId", sessionId,
-                    "title", "",
+                    "title", "新会话",
                     "messageCount", 0,
                     "updatedAt", 0L,
                     "current", true));

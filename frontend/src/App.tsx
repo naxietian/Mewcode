@@ -180,7 +180,19 @@ export default function App() {
           if (serverSessionRef.current) setCurrent(serverSessionRef.current);
           return;
         }
+        if (e instanceof ApiError && e.status === 404) {
+          // 会话在服务端已不存在（重启过/被清掉）：拉一次列表回到服务端当前会话
+          const list = await api.listSessions().catch(() => []);
+          const active = list.find((s) => s.current)?.sessionId ?? list[0]?.sessionId;
+          if (active && active !== currentId) {
+            setCurrent(active);
+            return;
+          }
+        }
         setLastError(e instanceof Error ? e.message : String(e));
+        // 会话同步失败也不能把实时流丢掉：仍然接 SSE，至少后续事件能上屏
+        useStreamStore.getState().reset();
+        conn.start(undefined);
       }
     })();
 
@@ -194,6 +206,8 @@ export default function App() {
 
   async function handleSend(text: string) {
     if (!token) return;
+    // 立即上屏：服务端不回显 user 消息，只发 assistant 增量
+    pushLocal({ kind: 'user', text });
     try {
       await api.sendMessage(text);
       setLastError(null);
@@ -213,6 +227,9 @@ export default function App() {
       const created = await api.createSession();
       serverSessionRef.current = created.sessionId;
       setCurrent(created.sessionId);
+      // 新建的会话还没落盘，列表不会自己出现它：主动刷新一次
+      const list = await api.listSessions();
+      setSessions(list);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setBanner('上一轮还在执行，等它结束再新建会话');

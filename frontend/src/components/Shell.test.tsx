@@ -85,6 +85,7 @@ describe('Shell（三栏骨架）', () => {
     });
     renderShell();
     expect(screen.getByText('第一条消息：苹果')).toBeInTheDocument();
+    expect(screen.getByText('新会话')).toBeInTheDocument();
     fireEvent.click(screen.getAllByTestId('session-item')[0]);
     expect(useSessionStore.getState().currentId).toBe('20260101-000000-m3t1');
   });

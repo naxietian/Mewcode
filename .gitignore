@@ -48,3 +48,10 @@ o.txt
 os.txt
 desktop/release*/
 .cache/
+
+# 打包/验收临时目录（2026-12-11）
+/.nsis-tmp/
+/.eb-cache/
+/.electron-cache/
+/.cache/
+/desktop/.cache/tmp/

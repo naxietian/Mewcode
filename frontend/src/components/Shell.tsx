@@ -80,7 +80,7 @@ export function Shell(props: {
                 style={{ padding: '6px 8px', borderRadius: 6, background: s.sessionId === currentId ? 'var(--mantine-color-default-hover)' : undefined }}
               >
                 <Text size="sm" truncate>
-                  {s.title || s.sessionId}
+                  {s.title || '新会话'}
                 </Text>
               </UnstyledButton>
             ))}

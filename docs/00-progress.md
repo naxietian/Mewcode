@@ -31,7 +31,12 @@
 - 批准后从 `tasks-m3` T1 开始。
 - 进度：T1–T14 全部完成（2026-12-11）。自动验收 `accept-m3` PASS 4/4；回归 `accept-m1` 7/7、`accept-m2 -Release release24` PASS；前端 92、desktop 40、后端全绿。
 - 交付物：`desktop/release24/`（setup 213,699,485B、portable zip 259,955,827B、`win-unpacked\启动-mewcode.cmd` 621B）。
-- **下一步**：用户按 `checklist-m3.md` 做手工 AC-M3-1…5（重启不丢、慢工具流式、超时中断、启动器降级、导出）；结果回填后关账，合并/删分支按需。
+- **2026-12-11 20:2x 用户复验 release24 报三连：会话名显示时间戳、右上角一直"重连中"、发出的消息被吞、点「新建会话」列表不显示。已修并出 `release25`**：
+  1. 会话名：`sessionList` 空标题改为 `"新会话"`，`Shell` 回退文案同步。
+  2. "重连中" + 消息被吞的真因：新建的会话没落盘 → 前端 `activate` 收到 404 → 切换 effect 直接返回，**从不 `conn.start()`**；而 `POST /messages` 照发（服务端执行成功），事件没人接。修法：activate 对空会话改为"新建同 id 空会话"（不再 404）；前端 404 兜底拉列表切回服务端当前会话，其他错误也 `conn.start()`；`handleSend` 补 `pushLocal` 乐观上屏。
+  3. 新建会话不显示：`handleNewSession` 创建后主动 `listSessions()` 刷新。
+- 复验：`release25`（setup 213,699,359B、portable zip 259,955,970B）`accept-m2 -Release release25` PASS、`accept-m3 -Release release25` PASS 4/4、`accept-m1` 7/7；前端 92、后端全绿。`docs/03-frontend/checklist-m3.md` 已全量改为 release25 路径。
+- **下一步**：用户装 `release25` 重验 AC-M3-1…5（重点 5.3 浅色/5.4 首屏、以及会话新建/切换）；结果回填后关账。
 
 阶段 1 已完成（见下方历史）。
 
@@ -43,6 +48,14 @@
   5. 本机 Electron 38 的 Chromium 沙箱起不来（`GPU process launch failed: error_code=18` → `FATAL GPU process isn't usable`，退出码 `-2147483645`=0x80000003）；**最小 hello-world 同样复现**，与业务代码无关。绕法：真实命令行带 `--no-sandbox`（已写进 `desktop/package.json` 的 `dev` 脚本）。
   6. `ELECTRON_RUN_AS_NODE=1` 若从宿主环境继承会让 `electron .` 退化为纯 Node（`app` undefined）秒退；`desktop/scripts/dev.js` 已 delete 该变量，正常终端无此问题。
 - Electron 二进制下载需镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（GitHub 直连 ECONNRESET，已实测；Electron 38.8.6 已装）。
+- **本机打包 release25 的可用命令**（`%LOCALAPPDATA%` 不可写，必须全部重定向到项目内缓存）：
+  ```
+  cd desktop
+  $env:ELECTRON_CACHE='D:\develop\mewcode-java\desktop\.cache\electron'
+  $env:ELECTRON_BUILDER_CACHE='D:\develop\mewcode-java\desktop\.cache\electron-builder'
+  $env:TMP='D:\develop\mewcode-java\desktop\.cache\tmp'; $env:TEMP=$env:TMP
+  npx electron-builder --win nsis --publish never "--config.directories.output=release25" "--config.electronDist=node_modules/electron/dist"
+  ```
 
 - 2026-12-09 第六轮修复（AC5/AC6 复测）：① WS 上行帧漏了 `data` 层，`ask_user_response` 从未进入后端处理（按钮灰但模型收不到）→ 改为 `{type, data:{id, answers}}`，真实服务冒烟确认 `tool_result` 收到答案、模型继续；② OpenAI 兼容流 usage-only chunk 在 finish chunk 之后，`Agent` 见 0 值 `StreamEnd` 就退出导致用量恒 0 → 客户端暂存 stopReason、等 usage/`[DONE]` 合成唯一 StreamEnd，冒烟 `inputTokens=6295/outputTokens=3`。
 - `pwsh scripts/accept-m1.ps1` **7/7** 通过（2026-12-09 15:43，最新一轮）：前端 **79** passed、1000 块渲染 772ms、后端全量绿、jar 含 `web/`、鉴权/补发/缺口/下行帧全对、历史回放 events=40 latest=40。
