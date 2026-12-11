@@ -12,6 +12,7 @@ import com.mewcode.permission.PermissionReply;
 import com.mewcode.permission.PermissionResponse;
 import com.mewcode.tool.Tool;
 import com.mewcode.tool.ToolCategory;
+import com.mewcode.tool.ToolOutput;
 import com.mewcode.tool.ToolRegistry;
 import com.mewcode.tool.ToolResult;
 
@@ -166,10 +167,21 @@ public class StreamingExecutor {
         long start = System.nanoTime();
         String fileBefore = FileChangeProbe.snapshot(call.toolName(), call.args());
         ToolResult result;
+        // 工具执行期间的增量输出 → tool_output_chunk；累计上限 256 KB，超出只保留最终结果
+        int[] emitted = {0};
+        ToolOutput.install((text, stream) -> {
+            if (emitted[0] >= 256 * 1024) {
+                return;
+            }
+            emitted[0] += text.length();
+            putSafe(new AgentEvent.ToolOutputChunkEvent(call.toolId(), text, stream));
+        });
         try {
             result = tool.execute(call.args());
         } catch (Exception e) {
             result = ToolResult.error("Tool execution error: " + e.getMessage());
+        } finally {
+            ToolOutput.clear();
         }
         double elapsed = (System.nanoTime() - start) / 1_000_000_000.0;
 
