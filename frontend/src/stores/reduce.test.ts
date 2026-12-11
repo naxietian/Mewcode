@@ -39,6 +39,19 @@ describe('reduceEvent（事件 → 时间线块）', () => {
     expect(s.blocks[1]).toMatchObject({ kind: 'tool', toolId: 't2' });
   });
 
+  it('tool_output_chunk 追加到流式输出，tool_result 到达后落终态', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('tool_use', { toolId: 't1', toolName: 'Bash', args: {} }));
+    s = reduceEvent(s, ev('tool_output_chunk', { toolId: 't1', chunk: 'line1\n' }));
+    s = reduceEvent(s, ev('tool_output_chunk', { toolId: 't1', chunk: 'line2\n' }));
+    expect(s.blocks[0]).toMatchObject({ outputStream: 'line1\nline2\n' });
+    expect(s.blocks[0].output).toBeUndefined();
+
+    s = reduceEvent(s, ev('tool_result', { toolId: 't1', toolName: 'Bash', output: 'line1\nline2\n', isError: false }));
+    expect(s.blocks[0]).toMatchObject({ output: 'line1\nline2\n' });
+    expect(s.blocks[0].outputStream).toBeUndefined();
+  });
+
   it('file_change 挂到对应工具块；找不到就独立成块', () => {
     let s = b([]);
     s = reduceEvent(s, ev('tool_use', { toolId: 't1', toolName: 'EditFile', args: {} }));

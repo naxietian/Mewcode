@@ -10,6 +10,8 @@ export function ToolCard({ block }: { block: Block }) {
   const exitFailed = /(^|\n)Exit code [1-9]\d*/.test(block.output ?? '');
   const failed = block.isError || exitFailed;
   const status = failed ? '失败' : block.output !== undefined ? '完成' : '执行中';
+  // 执行中显示流式增量（outputStream），结束后显示终态（output）
+  const shown = block.output ?? block.outputStream;
 
   return (
     <Paper withBorder p="xs" radius="sm" data-testid="tool-card" data-error={failed || undefined}>
@@ -34,14 +36,14 @@ export function ToolCard({ block }: { block: Block }) {
         </Group>
       </Group>
 
-      {block.output !== undefined && (
+      {shown !== undefined && (
         <Box mt="xs">
           <Text
             size="xs"
             c={failed ? 'red.4' : undefined}
             style={{ whiteSpace: 'pre-wrap', fontFamily: 'var(--mantine-font-family-monospace)' }}
           >
-            {block.output}
+            {shown}
           </Text>
         </Box>
       )}

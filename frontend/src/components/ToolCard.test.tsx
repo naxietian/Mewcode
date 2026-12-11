@@ -34,4 +34,17 @@ describe('ToolCard（工具卡）', () => {
     expect(screen.getByTestId('tool-card')).not.toHaveAttribute('data-error');
     expect(screen.getByText('完成')).toBeInTheDocument();
   });
+
+  it('执行中显示流式增量与“执行中”状态', () => {
+    renderCard({
+      id: 'b2',
+      kind: 'tool',
+      toolId: 't2',
+      toolName: 'Bash',
+      args: { command: 'slow' },
+      outputStream: 'line1\n',
+    });
+    expect(screen.getByText('执行中')).toBeInTheDocument();
+    expect(screen.getByText(/line1/)).toBeInTheDocument();
+  });
 });

@@ -99,13 +99,17 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
       return updateTool(state, String(d.toolId ?? ''), {
         toolName: d.toolName != null ? String(d.toolName) : undefined,
         output: String(d.output ?? ''),
+        outputStream: undefined,
         isError: Boolean(d.isError),
         elapsed: typeof d.elapsed === 'number' ? d.elapsed : undefined,
       });
-    case 'tool_output_chunk':
-      return updateTool(state, String(d.toolId ?? ''), {
-        outputStream: String(d.chunk ?? ''),
+    case 'tool_output_chunk': {
+      const toolId = String(d.toolId ?? '');
+      const existing = state.blocks.find((x) => x.kind === 'tool' && x.toolId === toolId);
+      return updateTool(state, toolId, {
+        outputStream: (existing?.outputStream ?? '') + String(d.chunk ?? ''),
       });
+    }
     case 'file_change':
       return updateTool(state, String(d.toolId ?? ''), {
         fileChange: {
