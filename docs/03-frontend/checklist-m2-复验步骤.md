@@ -18,7 +18,7 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
 
 # 先定位"这台机器上真正的数据目录"。
 # 注意：本机 %LOCALAPPDATA%\mewcode-desktop 不可写，程序会退到程序目录旁的 data\userdata；
-# 直接 Remove-Item "$logs\*" 会报"路径不存在"，那是正常的。
+# 直接对 %LOCALAPPDATA%\mewcode-desktop\logs 删文件会报"路径不存在"，那是正常的——先按下面解析出真实目录。
 $candidates = @(
   "$env:LOCALAPPDATA\mewcode-desktop",
   "$PWD\desktop\release23\win-unpacked\data\userdata",
