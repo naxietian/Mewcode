@@ -5,7 +5,7 @@
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, shell } from 'electron';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { backendUrl, buildSpawnPlan, newToken, pickPort, stopBackend, waitHealthy } from './backend';
 import { DEFAULT_CONFIG, type DesktopConfig, mergeConfig, normalizeRecent } from './config';
 import { createWindow } from './window';
@@ -130,9 +130,22 @@ function pickUserDataRoot(): string {
 }
 
 try {
-  app.setPath('userData', pickUserDataRoot());
-} catch {
-  /* 保持默认 */
+  const override = process.env.MEWCODE_USER_DATA;
+  if (override) {
+    mkdirSync(override, { recursive: true });
+    app.setPath('userData', resolve(override));
+  } else {
+    app.setPath('userData', pickUserDataRoot());
+  }
+} catch (e) {
+  // 覆盖目录不可写（例如 MEWCODE_USER_DATA 指到 ACL 坏掉的 %TEMP%）时，退回写探测选出的目录；
+  // 否则会落回默认的 %APPDATA%<name>，Chromium 单实例锁报 error 5，窗口根本起不来。
+  console.error('userData override failed:', e);
+  try {
+    app.setPath('userData', pickUserDataRoot());
+  } catch {
+    /* 保持默认 */
+  }
 }
 
 // 虚拟机和远程桌面里 GPU 进程常拉不起来（error_code=18 → FATAL 直接退出）。

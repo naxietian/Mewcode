@@ -1,8 +1,9 @@
-# release21 手工复验步骤（逐条照着点）
+# release23 手工复验步骤（逐条照着点）
 
-> 目标产物：`desktop\release21\`（分支 `main` @ `50662e1b`）。
-> 不要用 `release17` / `release19`，这两版没有本次三项修复。
+> 目标产物：`desktop\release23\`（分支 `main`）。安装包 `desktop\release23\mewcode-0.1.0-setup.exe`，便携版 `desktop\release23\mewcode-0.1.0-portable.zip`（解压后跑 `启动-mewcode.cmd`）。
+> 不要用 `release17` / `release19` / `release21` / `release22`：release23 才修复了"首启跳过设置窗"和启动器编码。
 > 建议按顺序做：先做第 1 节（会重置配置），最后做第 12 节（安装/卸载）。
+> 第 1 节特别说明：判定"需要首次配置"的范围包括 `%USERPROFILE%\.mewcode\config.yaml`、`config.json` 的 `lastProject`、以及程序目录旁的 `data\.mewcode\config.yaml`。本仓库自带 `D:\develop\mewcode-java\.mewcode\config.yaml`，如果你从仓库根目录启动打包版，它也会被读；复现首启前先改名。
 
 ## 0. 准备（1 分钟）
 
@@ -27,7 +28,16 @@ Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force -ErrorAct
 ## 1. AC-E11 首启设置窗（先做）
 
 1. 把配置移走：`Move-Item "$env:USERPROFILE\.mewcode\config.yaml" "$env:USERPROFILE\.mewcode\config.yaml.off" -ErrorAction SilentlyContinue`
-2. 双击 `desktop\release21\win-unpacked\启动-mewcode.cmd`
+2. 双击 `desktop\release23\win-unpacked\启动-mewcode.cmd`
+
+> **为什么有时不弹设置窗**：只有“完全找不到 provider 配置”才会弹。判定范围是 `%USERPROFILE%\.mewcode\config.yaml`、上次用的项目目录、程序目录。本仓库根目录自带 `.mewcode\config.yaml`（有真实 key），所以只移用户级配置不够，项目级也要临时移走：
+>
+> ```powershell
+> Rename-Item D:\develop\mewcode-java\.mewcode\config.yaml config.yaml.off
+> ```
+>
+> 测完改回来。不想动仓库配置的话，也可以点菜单「文件 → 设置 API Key…」验证同一个窗口（但不算首启路径）。
+
 3. **看**：先弹「配置模型服务」窗口（不是主窗口）。
    - 此时系统若是浅色，设置窗应为**白底深字**；深色则为深底浅字（这是本次修复点）。
 4. 填 API Key；Base URL 默认 `https://api.deepseek.com/v1`；模型默认即可。
@@ -48,7 +58,7 @@ Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force -ErrorAct
 
 ```powershell
 $sw = [Diagnostics.Stopwatch]::StartNew()
-Start-Process "D:\develop\mewcode-java\desktop\release21\win-unpacked\启动-mewcode.cmd"
+Start-Process "D:\develop\mewcode-java\desktop\release23\win-unpacked\启动-mewcode.cmd"
 while (-not (Select-String "$env:LOCALAPPDATA\mewcode-desktop\logs\main.log" -Pattern 'window shown' -Quiet -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 100 }
 $sw.Elapsed.TotalSeconds
 ```
@@ -146,7 +156,7 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.Comm
 
 ```powershell
 Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
-& "D:\develop\mewcode-java\desktop\release21\win-unpacked\启动-mewcode.cmd"
+& "D:\develop\mewcode-java\desktop\release23\win-unpacked\启动-mewcode.cmd"
 ```
 
 **看**：仍能启动并对话（用的是 `resources\runtime\bin\java.exe`）。
@@ -205,7 +215,7 @@ npx vitest run src/stores/reduce.test.ts
 
 ## 12. AC-E10 安装 / 卸载（最后做）
 
-1. 双击 `desktop\release21\mewcode-0.1.0-setup.exe`。
+1. 双击 `desktop\release23\mewcode-0.1.0-setup.exe`。
 2. 安装目录保持默认（或选 D 盘）；装完从开始菜单/桌面快捷方式启动。
 3. **看**：能启动、能对话；安装目录下有 `resources\runtime\bin\java.exe` 和 `resources\mewcode.jar`。
 4. 控制面板卸载 → 卸载后任务管理器无 `mewcode.exe`/`mewcode.jar` 残留。
@@ -236,3 +246,4 @@ npx vitest run src/stores/reduce.test.ts
 | AC-E10 安装/卸载 |  |  |
 
 **卡住时抓这三样发我**：截图（或录屏）、`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log` 最后 30 行、`%LOCALAPPDATA%\mewcode-desktop\logs\main.log` 最后 30 行。
+

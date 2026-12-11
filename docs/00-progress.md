@@ -251,3 +251,13 @@
 - 修复：`desktop/scripts/双击这里启动-mewcode.cmd` 改为纯 ASCII 注释 + CRLF + 先 `cd /d "%~dp0"` 再 `start "" "%~dp0mewcode.exe" --no-sandbox`；`dev.cmd` 同步改 ASCII。新增 `desktop/test/launcher.test.ts` 锁 ASCII/CRLF/参数；`accept-m2` 增加第 7 步：经 `cmd /c` 跑启动器并要求 12s 内 `window shown`（此前验收直接跑 `mewcode.exe`，所以没覆盖到这个洞）。
 - `release21`：setup 213,695,046B、portable zip 264,549,143B；desktop 38 项（含 3 项启动器测试）、前端 80 项、`tsc` 0 错；`accept-m2` PASS 7/7。
 - `docs/03-frontend/checklist-m2-复验步骤.md` 已改为 release21。
+
+### 2026-12-11 首启设置窗被跳过：userData 隔离缺陷与 release23
+
+用户反馈"打包版没有先弹配置服务窗口，直接显示主窗口"。根因两处，都是验收污染，不是产品逻辑错：
+
+- 打包版 `userData` 落在 `win-unpacked\data\userdata`（本机 `%LOCALAPPDATA%` ACL 不可写，`pickUserDataRoot()` 退到 exe 旁）。此前 `accept-m2` 直接复用默认真实 userData，并用临时项目写了 `lastProject` + `data\.mewcode\config.yaml`（假 key `sk-accept-not-real`），打包版启动时 `hasProviderConfig` 命中 → 跳过设置窗。仓库根 `.mewcode\config.yaml` 也会被真实用户场景误读。
+- 修复：`desktop/src/main.ts` 支持 `MEWCODE_USER_DATA` 覆盖（不可写时回落 `pickUserDataRoot()`，避免落回不可写的 `%APPDATA%` 触发 `Lock file can not be created! Error code: 5`）；`scripts/accept-m2.ps1` 改为把隔离 userData/临时项目放在 `desktop\.cache\accept-*`（**不能放 `%TEMP%`**：本机 `%TEMP%` ACL 有坑，Chromium 建锁报 error 5、进程静默退出 code 0），并把隔离日志路径加进 `logCandidates`。
+- 另一个反复踩的坑：**asar 里的 dist 是旧的**。`electron-builder` 不会自动 `npm run build`；改了 `main.ts` 必须先 `npm run build` 再打包，否则 asar 里仍是旧代码（本次 `release22` 的 asar 就缺 override）。排查方法：`asar extract-file <asar> dist/main.js` 到独立目录再 grep。
+- `release23`（分支 `main`）：setup 213,695,121B、portable zip 264,556,306B；desktop 38 项、前端 80 项、`gradlew test` 绿；`accept-m2` **PASS 7/7**（含启动器步骤）。`win-unpacked` 已清掉运行残留 `data\` 再打 zip。
+- 首启验证：移走 `D:\develop\mewcode-java\.mewcode\config.yaml`（改 `.off`）后，以干净 userData 启动 `release23\win-unpacked\mewcode.exe --no-sandbox`，`main.log` 出现 `setup required`，进程存活并在设置窗等待；测完已还原配置。

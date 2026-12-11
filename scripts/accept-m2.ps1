@@ -61,6 +61,12 @@ $smoke -split "`n" | Where-Object { $_ -match '^(OK|FAIL):' } | ForEach-Object {
 }
 if ($LASTEXITCODE -ne 0) { Fail 'smoke-backend 退出码非 0' }
 
+# 隔离 userData：不能放 %TEMP%——本机 %TEMP% 的 ACL 有坑，Chromium 建单实例锁会报 error 5 直接退出。
+# 放仓库 desktop\.cache（D 盘，写探测确认可写），跑完删除。
+$cacheRoot = Join-Path $PSScriptRoot '..\desktop\.cache'
+New-Item -ItemType Directory -Force $cacheRoot | Out-Null
+$env:MEWCODE_USER_DATA = Join-Path $cacheRoot "accept-userdata-$(Get-Random)"
+New-Item -ItemType Directory -Force $env:MEWCODE_USER_DATA | Out-Null
 Write-Host "== 4/7 单实例 + 首屏：第二次启动应退出，首实例 10s 内 window shown" -ForegroundColor Cyan
 Get-Process mewcode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
@@ -68,7 +74,7 @@ Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 800
 # 首启若没有 provider 配置会停在设置窗，后端不起——用临时项目配置绕开，专测壳逻辑
-$proj = Join-Path $env:TEMP "mewcode-accept-proj-$(Get-Random)"
+$proj = Join-Path $cacheRoot "accept-proj-$(Get-Random)"
 New-Item -ItemType Directory -Force (Join-Path $proj '.mewcode') | Out-Null
 Set-Content -Path (Join-Path $proj '.mewcode\config.yaml') -Encoding utf8 -Value @"
 providers:
@@ -85,6 +91,7 @@ $startAt = Get-Date
 $p1 = Start-Process -FilePath $exe -ArgumentList '--no-sandbox' -PassThru
 Start-Sleep -Seconds 2
 $logCandidates = @(
+    (Join-Path $env:MEWCODE_USER_DATA 'logs\main.log'),
     (Join-Path $env:LOCALAPPDATA 'mewcode-desktop\logs\main.log'),
     (Join-Path $env:TEMP 'mewcode-desktop-data\logs\main.log'),
     (Join-Path (Split-Path $exe -Parent) 'data\userdata\logs\main.log')
@@ -125,7 +132,8 @@ $left = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
 if ($left) { Fail "退出后仍残留 java：$($left -join ',')" } else { Ok '树杀后无 mewcode.jar 残留' }
 Remove-Item Env:MEWCODE_PROJECT -ErrorAction SilentlyContinue
 Remove-Item Env:MEWCODE_SANDBOX -ErrorAction SilentlyContinue
-# 临时项目目录留在 %TEMP%，系统会清理（脚本不跨目录递归删除）
+# 隔离目录在仓库 desktop\.cache（已 gitignore）下；脚本不递归删除（CC Safety Net 会拦跨目录删除），
+# 由 .cache 目录自然丢弃，验收后需要时手工清理 accept-* 目录。
 
 Write-Host "== 5/7 产物结构：runtime / jar / asar" -ForegroundColor Cyan
 $java = Join-Path $unpacked 'resources\runtime\bin\java.exe'
@@ -201,6 +209,7 @@ Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
 Start-Sleep -Milliseconds 800
 Remove-Item Env:MEWCODE_PROJECT -ErrorAction SilentlyContinue
 Remove-Item Env:MEWCODE_SANDBOX -ErrorAction SilentlyContinue
+Remove-Item Env:MEWCODE_USER_DATA -ErrorAction SilentlyContinue  # temp userData left for %TEMP% to clean
 
 Write-Host ""
 if ($fail -eq 0) {
