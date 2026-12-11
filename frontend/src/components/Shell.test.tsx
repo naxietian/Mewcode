@@ -62,6 +62,20 @@ describe('Shell（三栏骨架）', () => {
     expect(screen.queryByTestId('seed-1000')).not.toBeInTheDocument();
   });
 
+  it('点击旧会话把 currentId 切过去（App 再 activate + 回放）', () => {
+    useSessionStore.setState({
+      sessions: [
+        { sessionId: '20260101-000000-m3t1', title: '第一条消息：苹果' },
+        { sessionId: 's-new', title: '' },
+      ] as never,
+      currentId: 's-new',
+    });
+    renderShell();
+    expect(screen.getByText('第一条消息：苹果')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByTestId('session-item')[0]);
+    expect(useSessionStore.getState().currentId).toBe('20260101-000000-m3t1');
+  });
+
   it('状态文案三种取值', () => {
     expect(statusLabel('online')).toBe('已连接');
     expect(statusLabel('offline')).toBe('未连接');
