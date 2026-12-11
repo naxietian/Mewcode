@@ -261,3 +261,11 @@
 - 另一个反复踩的坑：**asar 里的 dist 是旧的**。`electron-builder` 不会自动 `npm run build`；改了 `main.ts` 必须先 `npm run build` 再打包，否则 asar 里仍是旧代码（本次 `release22` 的 asar 就缺 override）。排查方法：`asar extract-file <asar> dist/main.js` 到独立目录再 grep。
 - `release23`（分支 `main`）：setup 213,695,121B、portable zip 264,556,306B；desktop 38 项、前端 80 项、`gradlew test` 绿；`accept-m2` **PASS 7/7**（含启动器步骤）。`win-unpacked` 已清掉运行残留 `data\` 再打 zip。
 - 首启验证：移走 `D:\develop\mewcode-java\.mewcode\config.yaml`（改 `.off`）后，以干净 userData 启动 `release23\win-unpacked\mewcode.exe --no-sandbox`，`main.log` 出现 `setup required`，进程存活并在设置窗等待；测完已还原配置。
+
+### 2026-12-11 用户独立复验：AC-E1–E11 全过（release23）
+
+- 用户在主对话之外按 `docs/03-frontend/checklist-m2-复验步骤.md` 逐节执行，回执"已全部通过"；各节标题后标「过」留痕。
+- 覆盖：AC-E1 冷启动、AC-E2 单实例、AC-E3 退出干净、AC-E4 崩溃恢复、AC-E5 免装 Java、AC-E6 菜单/托盘/日志（托盘沿用本机环境限制记录）、AC-E7 浏览器回归、AC-E8 安全基线、AC-E9 未知事件、AC-E10 安装/卸载、AC-E11 首次配置；专项 5.1 深色、5.2 浅色、5.3 `?theme=`、5.4 首屏不闪、5.5 设置窗并发。
+- 期间文档修正：5.3 改为打包版可直接粘贴的启动步骤（`ae4b83ef`）；5.3 收尾改 pid 精确关闭并说明停服后的重连报错（`4aeae57b`）；复验步骤补 userData 定位与配置清理范围（`b7f23fee`、`9dae3465`）。
+- 结论：阶段 2 验收闭环，`release23` 可作为阶段 2 交付物；`checklist-m2.md` 已补 2026-12-11 结论行。
+- 下一步（给主对话）：阶段 2 收尾（tasks-m2 勾完、进度归档），再写阶段 3 的 `plan-m3` + `tasks-m3`；已知遗留只有两项环境问题（托盘图标本机不显示、`%LOCALAPPDATA%` ACL 导致 userData 重定向，均已有兜底）。

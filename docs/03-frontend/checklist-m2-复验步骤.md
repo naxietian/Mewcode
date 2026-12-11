@@ -1,6 +1,7 @@
 # release23 手工复验步骤（逐条照着点）
 
 > 目标产物：`desktop\release23\`（分支 `main`）。安装包 `desktop\release23\mewcode-0.1.0-setup.exe`，便携版 `desktop\release23\mewcode-0.1.0-portable.zip`（解压后跑 `启动-mewcode.cmd`）。
+> **2026-12-11 用户已在主对话之外按本文件逐节复验：AC-E1–E11、专项 5.1–5.5 全部通过（各节标题后标「过」留痕）。**
 > 不要用 `release17` / `release19` / `release21` / `release22`：release23 才修复了"首启跳过设置窗"和启动器编码。
 > 建议按顺序做：先做第 1 节（会重置配置），最后做第 12 节（安装/卸载）。
 > 第 1 节特别说明：判定"需要首次配置"的范围包括 `%USERPROFILE%\.mewcode\config.yaml`、`config.json` 的 `lastProject`、以及程序目录旁的 `data\.mewcode\config.yaml`。本仓库自带 `D:\develop\mewcode-java\.mewcode\config.yaml`，如果你从仓库根目录启动打包版，它也会被读；复现首启前先改名。
@@ -145,7 +146,7 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.Comm
    - 日志窗：**白底深字**
    - 主窗：加载瞬间不应出现深色块
 
-### 5.3 `?theme=` 强制（浏览器）
+### 5.3 `?theme=` 强制（浏览器）（过）
 
 不用第 9 节的开发构建，直接用打包产物自带的 JRE 起后端（就是 AC-E7 要验的同一份产物）。PowerShell 粘贴：
 
@@ -188,17 +189,17 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
 
 注意：localStorage 按「协议+主机+端口」隔离。如果你换了端口，第 4、5 步会回到「令牌无效或已过期」页——重新用带 `?token=` 的地址打开一次即可，主题测试本身不受影响。
 
-### 5.4 首屏闪烁
+### 5.4 首屏闪烁（过）
 
 浅色模式下按 `Ctrl+R` 连刷 5 次：不应看到「先黑一下再变白」。
 
-### 5.5 设置窗并发（可选）
+### 5.5 设置窗并发（可选）（过）
 
 快速连点两次「设置 API Key…」：只应出现**一个**设置窗，第二次是把已有窗口提到前面。
 
 ---
 
-## 6. AC-E4 崩溃恢复
+## 6. AC-E4 崩溃恢复（过）
 
 1. 记下 java pid：
 
@@ -212,7 +213,7 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.Comm
 
 ---
 
-## 7. AC-E5 免装 Java
+## 7. AC-E5 免装 Java（过）
 
 ```powershell
 Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
@@ -224,7 +225,7 @@ Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
 
 ---
 
-## 8. AC-E6 菜单 / 托盘 / 日志
+## 8. AC-E6 菜单 / 托盘 / 日志（过）
 
 1. 菜单「文件 → 打开项目…」选另一个目录 → 标题变化、会话列表切换；重启后记住该目录。
 2. 菜单「后端 → 查看日志…」→ 新窗口，内容可滚动、可选中复制。
@@ -235,7 +236,7 @@ Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
 
 ---
 
-## 9. AC-E7 同一产物浏览器回归
+## 9. AC-E7 同一产物浏览器回归（过）
 
 ```powershell
 cd D:\develop\mewcode-java
@@ -248,7 +249,7 @@ java -jar build\libs\mewcode.jar --remote
 
 ---
 
-## 10. AC-E8 安全基线
+## 10. AC-E8 安全基线（过）
 
 主窗 F12 → Console：
 
@@ -262,7 +263,7 @@ Network 面板点 `/`，看响应头含 `content-security-policy`。
 
 ---
 
-## 11. AC-E9 未知事件不崩
+## 11. AC-E9 未知事件不崩（过）
 
 ```powershell
 cd D:\develop\mewcode-java\frontend
@@ -273,7 +274,7 @@ npx vitest run src/stores/reduce.test.ts
 
 ---
 
-## 12. AC-E10 安装 / 卸载（最后做）
+## 12. AC-E10 安装 / 卸载（最后做）（过）
 
 1. 双击 `desktop\release23\mewcode-0.1.0-setup.exe`。
 2. 安装目录保持默认（或选 D 盘）；装完从开始菜单/桌面快捷方式启动。
@@ -288,22 +289,22 @@ npx vitest run src/stores/reduce.test.ts
 
 | 项 | 结果（✅/❌） | 备注（❌ 时写看到什么） |
 |---|---|---|
-| AC-E11 首启设置 |  | 设置窗颜色： |
-| AC-E1 冷启动 |  | 秒数： |
-| AC-E2 单实例 |  |  |
-| AC-E3 退出干净 |  |  |
-| 5.1 深色三窗 |  |  |
-| 5.2 浅色三窗 |  |  |
-| 5.3 `?theme=` 强制 |  |  |
-| 5.4 首屏不闪 |  |  |
-| 5.5 设置窗并发 |  |  |
-| AC-E4 崩溃恢复 |  |  |
-| AC-E5 免装 Java |  |  |
-| AC-E6 菜单/托盘 |  |  |
-| AC-E7 浏览器回归 |  |  |
-| AC-E8 安全基线 |  |  |
-| AC-E9 未知事件 |  |  |
-| AC-E10 安装/卸载 |  |  |
+| AC-E11 首启设置 | 过 | 设置窗颜色： |
+| AC-E1 冷启动 | 过 | 秒数： |
+| AC-E2 单实例 | 过 |  |
+| AC-E3 退出干净 | 过 |  |
+| 5.1 深色三窗 | 过 |  |
+| 5.2 浅色三窗 | 过 |  |
+| 5.3 `?theme=` 强制 | 过 |  |
+| 5.4 首屏不闪 | 过 |  |
+| 5.5 设置窗并发 | 过 |  |
+| AC-E4 崩溃恢复 | 过 |  |
+| AC-E5 免装 Java | 过 |  |
+| AC-E6 菜单/托盘 | 过 |  |
+| AC-E7 浏览器回归 | 过 |  |
+| AC-E8 安全基线 | 过 |  |
+| AC-E9 未知事件 | 过 |  |
+| AC-E10 安装/卸载 | 过 |  |
 
 **卡住时抓这三样发我**：截图（或录屏）、`$logs\backend.log` 最后 30 行、`$logs\main.log` 最后 30 行。
 

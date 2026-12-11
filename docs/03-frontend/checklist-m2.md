@@ -3,6 +3,7 @@
 > 对应 `plan-m2-electron.md` AC-E1–E11。自动项落到 `desktop` 单测、`accept-m1.ps1`、`accept-m2.ps1`；手工项由用户逐条操作，结果记录在下方。
 > 阶段 1 的四条口径（刷新不丢、断网 5 秒恢复、审批断线可批、1000 条滚动）在壳里**回归一遍**，不新造指标。
 > **2026-12-10 结论：`accept-m2.ps1 -Release release21` PASS；手工 11/11 通过（AC-E6 托盘按本机环境限制记录）。**
+> **2026-12-11 结论（release23，用户在主对话之外独立复验）：`accept-m2.ps1 -Release release23` PASS；手工 AC-E1–E11 全部通过，专项 5.1–5.5 全部通过。证据：`docs/03-frontend/checklist-m2-复验步骤.md`（用户逐节标注「过」）。**
 
 ## 开发人员怎么验（照着执行）
 
