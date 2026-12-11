@@ -242,3 +242,12 @@
 - **设置窗并发**：`setupWindow.ts` 用模块级 `active` 串行化，重复调用聚焦已有窗口并复用同一个 Promise，避免两个窗口抢 `setup:save`/`setup:pick-dir` 的 IPC channel。
 - 验证：desktop 35、frontend 80、`tsc` 0 错；jar 84,577,968B（含新 `index.html` 首屏脚本）；`release20` setup 213,694,436B、portable zip 264,548,291B；`accept-m2 -Release release20` PASS 6/6。
 - 提交后合并到 `main`（`--no-ff`），删除 `feat/m1-web`。
+
+### 2026-12-11 双击启动器无响应：批处理编码根因与 release21
+
+用户复验 `release20\win-unpacked\启动-mewcode.cmd` 双击无窗口。定位：
+
+- 启动器是 UTF-8 中文注释 + LF 行尾的 `.cmd`。cmd.exe 按 OEM 码页（GBK）逐行解析批处理，UTF-8 中文注释让注释行被截断/拼接，剩余片段被当成命令执行（实测报 `'）。' 不是内部或外部命令`），`start` 永远没执行；双击时窗口一闪而过，表现为"没反应"。
+- 修复：`desktop/scripts/双击这里启动-mewcode.cmd` 改为纯 ASCII 注释 + CRLF + 先 `cd /d "%~dp0"` 再 `start "" "%~dp0mewcode.exe" --no-sandbox`；`dev.cmd` 同步改 ASCII。新增 `desktop/test/launcher.test.ts` 锁 ASCII/CRLF/参数；`accept-m2` 增加第 7 步：经 `cmd /c` 跑启动器并要求 12s 内 `window shown`（此前验收直接跑 `mewcode.exe`，所以没覆盖到这个洞）。
+- `release21`：setup 213,695,046B、portable zip 264,549,143B；desktop 38 项（含 3 项启动器测试）、前端 80 项、`tsc` 0 错；`accept-m2` PASS 7/7。
+- `docs/03-frontend/checklist-m2-复验步骤.md` 已改为 release21。

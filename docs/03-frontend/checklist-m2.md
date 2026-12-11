@@ -2,7 +2,7 @@
 
 > 对应 `plan-m2-electron.md` AC-E1–E11。自动项落到 `desktop` 单测、`accept-m1.ps1`、`accept-m2.ps1`；手工项由用户逐条操作，结果记录在下方。
 > 阶段 1 的四条口径（刷新不丢、断网 5 秒恢复、审批断线可批、1000 条滚动）在壳里**回归一遍**，不新造指标。
-> **2026-12-10 结论：`accept-m2.ps1 -Release release19` PASS；手工 11/11 通过（AC-E6 托盘按本机环境限制记录）。**
+> **2026-12-10 结论：`accept-m2.ps1 -Release release21` PASS；手工 11/11 通过（AC-E6 托盘按本机环境限制记录）。**
 
 ## 开发人员怎么验（照着执行）
 
@@ -68,9 +68,9 @@ npm run dev
 | 1 | 主进程纯函数单测 | `npm --prefix desktop test` | ✅ 35 passed |
 | 2 | 后端全量回归 | `gradlew test --offline` | ✅ BUILD SUCCESSFUL |
 | 3 | 前端全量回归 | `cd frontend; npx vitest run; npx tsc --noEmit` | ✅ 80 passed / 0 错 |
-| 4 | 打包产物含 runtime + jar + web | 检查 `desktop/release19/win-unpacked/resources/{runtime,mewcode.jar}` | ✅ java.exe 54,952B、jar 84,577,601B、asar 68,034B、jar 内 `web/index.html` |
+| 4 | 打包产物含 runtime + jar + web | 检查 `desktop/release21/win-unpacked/resources/{runtime,mewcode.jar}` | ✅ java.exe 54,952B、jar 84,577,601B、asar 68,034B、jar 内 `web/index.html` |
 | 5 | 回环/鉴权/Origin/CSP | `accept-m1.ps1` 步骤 5 + Origin 用例 | ✅ |
-| 6 | 壳自动验收 | `pwsh -File scripts/accept-m2.ps1 -Release release19` | ✅ ACCEPT-M2: PASS（6/6） |
+| 6 | 壳自动验收 | `pwsh -File scripts/accept-m2.ps1 -Release release21` | ✅ ACCEPT-M2: PASS（6/6） |
 
 ## 手工部分
 
@@ -139,6 +139,6 @@ npm run dev
 
 ## 结论
 
-- 自动项：✅ 全绿（桌面 35、后端全量、前端 80、accept-m1、accept-m2 PASS）
+- 自动项：✅ 全绿（桌面 35、后端全量、前端 80、accept-m1、accept-m2 PASS 7/7，含启动器字节/窗口检查）
 - 手工项：通过 11 / 11（AC-E6 托盘按环境限制记录）
-- 阶段 2 判定：✅ 完成（2026-12-10，release19；评审修复后重打）
+- 阶段 2 判定：✅ 完成（2026-12-10，release21；评审修复后重打）

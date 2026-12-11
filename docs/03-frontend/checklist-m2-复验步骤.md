@@ -1,6 +1,6 @@
-# release20 手工复验步骤（逐条照着点）
+# release21 手工复验步骤（逐条照着点）
 
-> 目标产物：`desktop\release20\`（分支 `main` @ `50662e1b`）。
+> 目标产物：`desktop\release21\`（分支 `main` @ `50662e1b`）。
 > 不要用 `release17` / `release19`，这两版没有本次三项修复。
 > 建议按顺序做：先做第 1 节（会重置配置），最后做第 12 节（安装/卸载）。
 
@@ -27,7 +27,7 @@ Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force -ErrorAct
 ## 1. AC-E11 首启设置窗（先做）
 
 1. 把配置移走：`Move-Item "$env:USERPROFILE\.mewcode\config.yaml" "$env:USERPROFILE\.mewcode\config.yaml.off" -ErrorAction SilentlyContinue`
-2. 双击 `desktop\release20\win-unpacked\启动-mewcode.cmd`
+2. 双击 `desktop\release21\win-unpacked\启动-mewcode.cmd`
 3. **看**：先弹「配置模型服务」窗口（不是主窗口）。
    - 此时系统若是浅色，设置窗应为**白底深字**；深色则为深底浅字（这是本次修复点）。
 4. 填 API Key；Base URL 默认 `https://api.deepseek.com/v1`；模型默认即可。
@@ -48,7 +48,7 @@ Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force -ErrorAct
 
 ```powershell
 $sw = [Diagnostics.Stopwatch]::StartNew()
-Start-Process "D:\develop\mewcode-java\desktop\release20\win-unpacked\启动-mewcode.cmd"
+Start-Process "D:\develop\mewcode-java\desktop\release21\win-unpacked\启动-mewcode.cmd"
 while (-not (Select-String "$env:LOCALAPPDATA\mewcode-desktop\logs\main.log" -Pattern 'window shown' -Quiet -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 100 }
 $sw.Elapsed.TotalSeconds
 ```
@@ -146,7 +146,7 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.Comm
 
 ```powershell
 Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
-& "D:\develop\mewcode-java\desktop\release20\win-unpacked\启动-mewcode.cmd"
+& "D:\develop\mewcode-java\desktop\release21\win-unpacked\启动-mewcode.cmd"
 ```
 
 **看**：仍能启动并对话（用的是 `resources\runtime\bin\java.exe`）。
@@ -205,7 +205,7 @@ npx vitest run src/stores/reduce.test.ts
 
 ## 12. AC-E10 安装 / 卸载（最后做）
 
-1. 双击 `desktop\release20\mewcode-0.1.0-setup.exe`。
+1. 双击 `desktop\release21\mewcode-0.1.0-setup.exe`。
 2. 安装目录保持默认（或选 D 盘）；装完从开始菜单/桌面快捷方式启动。
 3. **看**：能启动、能对话；安装目录下有 `resources\runtime\bin\java.exe` 和 `resources\mewcode.jar`。
 4. 控制面板卸载 → 卸载后任务管理器无 `mewcode.exe`/`mewcode.jar` 残留。

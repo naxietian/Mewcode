@@ -34,7 +34,7 @@ Ok "exe 存在：$exe"
 # shell 里若带 ELECTRON_RUN_AS_NODE，exe 会当 Node 跑（见 00-progress 交接）
 Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 
-Write-Host "== 1/6 桌面端：单测 + 类型检查 + 构建" -ForegroundColor Cyan
+Write-Host "== 1/7 桌面端：单测 + 类型检查 + 构建" -ForegroundColor Cyan
 Push-Location desktop
 $t = npx vitest run 2>&1 | Out-String
 if ($LASTEXITCODE -ne 0) { Fail "vitest`n$t" } else {
@@ -46,7 +46,7 @@ $bd = npm run build 2>&1 | Out-String
 if ($LASTEXITCODE -ne 0) { Fail "build`n$bd" } else { Ok '构建通过' }
 Pop-Location
 
-Write-Host "== 2/6 端口选择 + 令牌" -ForegroundColor Cyan
+Write-Host "== 2/7 端口选择 + 令牌" -ForegroundColor Cyan
 Push-Location desktop
 $ports = node -e "const b=require('./dist/backend.js');Promise.all([b.pickPort(),b.pickPort()]).then(([a,c])=>{console.log(a+','+c);process.exit(a>0&&a<65536&&c>0&&c<65536&&a!==c?0:1)}).catch(e=>{console.error(e.message);process.exit(1)})"
 if ($LASTEXITCODE -ne 0) { Fail "pickPort: $ports" } else { Ok "两个不同空闲端口：$ports" }
@@ -54,14 +54,14 @@ $tok = node -e "const b=require('./dist/backend.js');const t=b.newToken();consol
 if ($LASTEXITCODE -ne 0) { Fail "newToken: $tok" } else { Ok '令牌 32 位 hex' }
 Pop-Location
 
-Write-Host "== 3/6 后端冒烟：健康检查 / 鉴权 / 树杀" -ForegroundColor Cyan
+Write-Host "== 3/7 后端冒烟：健康检查 / 鉴权 / 树杀" -ForegroundColor Cyan
 $smoke = node desktop\scripts\smoke-backend.js $unpacked 2>&1 | Out-String
 $smoke -split "`n" | Where-Object { $_ -match '^(OK|FAIL):' } | ForEach-Object {
     if ($_ -match '^OK:') { Write-Host "   $_" -ForegroundColor Green } else { Fail $_ }
 }
 if ($LASTEXITCODE -ne 0) { Fail 'smoke-backend 退出码非 0' }
 
-Write-Host "== 4/6 单实例 + 首屏：第二次启动应退出，首实例 10s 内 window shown" -ForegroundColor Cyan
+Write-Host "== 4/7 单实例 + 首屏：第二次启动应退出，首实例 10s 内 window shown" -ForegroundColor Cyan
 Get-Process mewcode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like '*mewcode.jar*' } |
@@ -127,7 +127,7 @@ Remove-Item Env:MEWCODE_PROJECT -ErrorAction SilentlyContinue
 Remove-Item Env:MEWCODE_SANDBOX -ErrorAction SilentlyContinue
 # 临时项目目录留在 %TEMP%，系统会清理（脚本不跨目录递归删除）
 
-Write-Host "== 5/6 产物结构：runtime / jar / asar" -ForegroundColor Cyan
+Write-Host "== 5/7 产物结构：runtime / jar / asar" -ForegroundColor Cyan
 $java = Join-Path $unpacked 'resources\runtime\bin\java.exe'
 $jar = Join-Path $unpacked 'resources\mewcode.jar'
 $asar = Join-Path $unpacked 'resources\app.asar'
@@ -150,11 +150,57 @@ try {
     Fail "读 jar 失败：$_"
 }
 
-Write-Host "== 6/6 首启配置写盘（setup.ts）" -ForegroundColor Cyan
+Write-Host "== 6/7 首启配置写盘（setup.ts）" -ForegroundColor Cyan
 Push-Location desktop
 $cfg = node -e "const s=require('./dist/setup.js');const fs=require('fs'),os=require('os'),path=require('path');const h=fs.mkdtempSync(path.join(os.tmpdir(),'mwc-setup-'));s.writeUserConfig(h,{apiKey:'sk-test123',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',protocol:'openai-compat'});const t=fs.readFileSync(path.join(h,'.mewcode','config.yaml'),'utf8');if(!t.includes('api_key')||!t.includes('sk-test123')||!t.includes('base_url'))process.exit(1);console.log('ok')"
 if ($LASTEXITCODE -ne 0) { Fail "写盘失败：$cfg" } else { Ok '~/.mewcode/config.yaml 生成正确' }
 Pop-Location
+
+Write-Host "== 7/7 双击启动器：cmd → start → mewcode.exe（批处理编码/参数）" -ForegroundColor Cyan
+$launcher = Join-Path $unpacked '启动-mewcode.cmd'
+if (-not (Test-Path $launcher)) { Fail '缺 启动-mewcode.cmd' }
+$lb = [System.IO.File]::ReadAllBytes($launcher)
+if (@($lb | Where-Object { $_ -gt 127 }).Count -gt 0) {
+    Fail '启动器含非 ASCII 字符（cmd.exe 按 OEM 码页解析会坏）'
+} else {
+    Ok '启动器为纯 ASCII'
+}
+$proj2 = Join-Path $env:TEMP "mewcode-accept-launch-$(Get-Random)"
+New-Item -ItemType Directory -Force (Join-Path $proj2 '.mewcode') | Out-Null
+Set-Content -Path (Join-Path $proj2 '.mewcode\config.yaml') -Encoding utf8 -Value @"
+providers:
+  - name: default
+    protocol: openai-compat
+    base_url: 'https://api.deepseek.com/v1'
+    api_key: 'sk-accept-not-real'
+    model: 'deepseek-chat'
+permission_mode: default
+"@
+$env:MEWCODE_PROJECT = $proj2
+$env:MEWCODE_SANDBOX = '1'
+$startAt2 = Get-Date
+Start-Process cmd.exe -ArgumentList '/c', "`"$launcher`"" -WindowStyle Hidden
+$shown2 = $false
+for ($i = 0; $i -lt 24 -and -not $shown2; $i++) {
+    foreach ($lg in $logCandidates) {
+        if (-not (Test-Path $lg)) { continue }
+        $tail = Get-Content $lg -Tail 120 -ErrorAction SilentlyContinue
+        foreach ($line in ($tail | Where-Object { $_ -match 'window (shown|created)' })) {
+            try { $ts = [datetime]::Parse(($line -split ' ')[0]) } catch { continue }
+            if ($ts -ge $startAt2.AddSeconds(-2)) { $shown2 = $true; break }
+        }
+        if ($shown2) { break }
+    }
+    if (-not $shown2) { Start-Sleep -Milliseconds 500 }
+}
+if ($shown2) { Ok '双击启动器 12s 内出现窗口' } else { Fail '双击启动器 12s 内没有 window shown（批处理解析或参数问题）' }
+Get-Process mewcode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*mewcode.jar*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 800
+Remove-Item Env:MEWCODE_PROJECT -ErrorAction SilentlyContinue
+Remove-Item Env:MEWCODE_SANDBOX -ErrorAction SilentlyContinue
 
 Write-Host ""
 if ($fail -eq 0) {

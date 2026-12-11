@@ -1,6 +1,7 @@
 @echo off
-rem MewCode 开发脚本的 cmd 包装：优先用 PowerShell 7，回退到 Windows PowerShell。
-rem 用法与 dev.ps1 完全一致，例如：dev.cmd  /  dev.cmd -Test  /  dev.cmd -p "hello"
+rem Wrapper for dev.ps1: prefer PowerShell 7, fall back to Windows PowerShell.
+rem Usage is identical to dev.ps1, e.g. dev.cmd / dev.cmd -Test / dev.cmd -p "hello".
+rem Keep this file ASCII-only: cmd.exe reads .cmd in the OEM codepage.
 setlocal
 set "SCRIPT=%~dp0dev.ps1"
 where pwsh >nul 2>nul
