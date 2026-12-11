@@ -16,18 +16,39 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
   Where-Object { $_.CommandLine -like '*mewcode.jar*' } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
-# 备份现有配置，稍后第 1 节要移走它
+# 先定位"这台机器上真正的数据目录"。
+# 注意：本机 %LOCALAPPDATA%\mewcode-desktop 不可写，程序会退到程序目录旁的 data\userdata；
+# 直接 Remove-Item "$logs\*" 会报"路径不存在"，那是正常的。
+$candidates = @(
+  "$env:LOCALAPPDATA\mewcode-desktop",
+  "$PWD\desktop\release23\win-unpacked\data\userdata",
+  "$env:TEMP\mewcode-desktop-data"
+)
+$ud   = $candidates | Where-Object { Test-Path (Join-Path $_ 'logs') } | Select-Object -First 1
+if (-not $ud) { $ud = $candidates[0] }
+$logs = Join-Path $ud 'logs'
+"userData = $ud"
+"logs     = $logs"
+
+# 备份现有用户级配置，稍后第 1 节要移走它
 Copy-Item "$env:USERPROFILE\.mewcode\config.yaml" "$env:USERPROFILE\.mewcode\config.yaml.bak" -ErrorAction SilentlyContinue
 
-# 清空日志，方便掐时间
-Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force -ErrorAction SilentlyContinue
+# 清空日志，方便掐时间（目录不存在时静默）
+Remove-Item "$logs\*" -Recurse -Force -ErrorAction SilentlyContinue
 ```
 
 ---
 
-## 1. AC-E11 首启设置窗（先做）
+## 1. AC-E11 首启设置窗（先做）(过)
 
-1. 把配置移走：`Move-Item "$env:USERPROFILE\.mewcode\config.yaml" "$env:USERPROFILE\.mewcode\config.yaml.off" -ErrorAction SilentlyContinue`
+1. 把配置移走（三处都要看，哪存在移哪）：
+   ```powershell
+   Move-Item "$env:USERPROFILE\.mewcode\config.yaml" "$env:USERPROFILE\.mewcode\config.yaml.off" -ErrorAction SilentlyContinue
+   # 本机用户目录不可写时，配置会被重定向到程序目录旁：
+   Move-Item "D:\develop\mewcode-java\desktop\release23\win-unpacked\data\.mewcode\config.yaml" "D:\develop\mewcode-java\desktop\release23\win-unpacked\data\.mewcode\config.yaml.off" -ErrorAction SilentlyContinue
+   # 仓库自带的项目级配置也会被读（见下面说明）：
+   Rename-Item D:\develop\mewcode-java\.mewcode\config.yaml config.yaml.off -ErrorAction SilentlyContinue
+   ```
 2. 双击 `desktop\release23\win-unpacked\启动-mewcode.cmd`
 
 > **为什么有时不弹设置窗**：只有“完全找不到 provider 配置”才会弹。判定范围是 `%USERPROFILE%\.mewcode\config.yaml`、上次用的项目目录、程序目录。本仓库根目录自带 `.mewcode\config.yaml`（有真实 key），所以只移用户级配置不够，项目级也要临时移走：
@@ -44,7 +65,11 @@ Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force -ErrorAct
 5. 点「浏览…」→ 新建并选择 `D:\develop\mewcode-test`（任意空目录）。
 6. 点「保存并启动」。
 7. **看**：主窗口出现，标题是 `mewcode — mewcode-test`；顶部「已连接」；发一句「你好」，能收到回复。
-8. 确认写盘：`Get-Content "$env:USERPROFILE\.mewcode\config.yaml"` 里有 `api_key` 和刚才选的 `workspace`。
+8. 确认写盘：看下面两处哪份刚更新（本机多半是第二处），内容应含 `api_key` 和刚才选的 `workspace`：
+   ```powershell
+   Get-Item "$env:USERPROFILE\.mewcode\config.yaml", "D:\develop\mewcode-java\desktop\release23\win-unpacked\data\.mewcode\config.yaml" -ErrorAction SilentlyContinue |
+     Sort-Object LastWriteTime -Descending | Select-Object -First 1 FullName,LastWriteTime
+   ```
 
 **通过标准**：设置窗→保存→主窗能对话；设置窗颜色跟随系统。
 
@@ -53,18 +78,18 @@ Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force -ErrorAct
 ## 2. AC-E1 冷启动 ≤5 秒
 
 1. 关掉主窗口（确认托盘也退出）。
-2. 清日志：`Remove-Item "$env:LOCALAPPDATA\mewcode-desktop\logs\*" -Recurse -Force`
+2. 清日志：`Remove-Item "$logs\*" -Recurse -Force`
 3. 运行并计时：
 
 ```powershell
 $sw = [Diagnostics.Stopwatch]::StartNew()
 Start-Process "D:\develop\mewcode-java\desktop\release23\win-unpacked\启动-mewcode.cmd"
-while (-not (Select-String "$env:LOCALAPPDATA\mewcode-desktop\logs\main.log" -Pattern 'window shown' -Quiet -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 100 }
+while (-not (Select-String "$logs\main.log" -Pattern 'window shown' -Quiet -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 100 }
 $sw.Elapsed.TotalSeconds
 ```
 
 4. **看**：数字 ≤5.0；窗口出现后能立刻输入。
-5. 后端自身耗时：`Select-String "$env:LOCALAPPDATA\mewcode-desktop\logs\backend.log" -Pattern 'Remote UI'`，日志时间戳与启动时间差应在 2 秒内。
+5. 后端自身耗时：`Select-String "$logs\backend.log" -Pattern 'Remote UI'`，日志时间戳与启动时间差应在 2 秒内。
 
 > 首次运行会被 Defender 扫，可能 6–8 秒；以第二次为准。
 
@@ -91,7 +116,7 @@ $sw.Elapsed.TotalSeconds
 2. 等 3 秒，执行：
 
 ```powershell
-$port = (Select-String "$env:LOCALAPPDATA\mewcode-desktop\logs\backend.log" -Pattern 'Remote UI: http://127\.0\.0\.1:(\d+)').Matches.Groups[1].Value
+$port = (Select-String "$logs\backend.log" -Pattern 'Remote UI: http://127\.0\.0\.1:(\d+)').Matches.Groups[1].Value
 "port=$port"
 netstat -ano | findstr ":$port"
 Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -like '*mewcode.jar*' } | Select-Object ProcessId
@@ -245,5 +270,6 @@ npx vitest run src/stores/reduce.test.ts
 | AC-E9 未知事件 |  |  |
 | AC-E10 安装/卸载 |  |  |
 
-**卡住时抓这三样发我**：截图（或录屏）、`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log` 最后 30 行、`%LOCALAPPDATA%\mewcode-desktop\logs\main.log` 最后 30 行。
+**卡住时抓这三样发我**：截图（或录屏）、`$logs\backend.log` 最后 30 行、`$logs\main.log` 最后 30 行。
+
 
