@@ -36,7 +36,9 @@
   2. "重连中" + 消息被吞的真因：新建的会话没落盘 → 前端 `activate` 收到 404 → 切换 effect 直接返回，**从不 `conn.start()`**；而 `POST /messages` 照发（服务端执行成功），事件没人接。修法：activate 对空会话改为"新建同 id 空会话"（不再 404）；前端 404 兜底拉列表切回服务端当前会话，其他错误也 `conn.start()`；`handleSend` 补 `pushLocal` 乐观上屏。
   3. 新建会话不显示：`handleNewSession` 创建后主动 `listSessions()` 刷新。
 - 复验：`release25`（setup 213,699,359B、portable zip 259,955,970B）`accept-m2 -Release release25` PASS、`accept-m3 -Release release25` PASS 4/4、`accept-m1` 7/7；前端 92、后端全绿。`docs/03-frontend/checklist-m3.md` 已全量改为 release25 路径。
-- **下一步**：用户装 `release25` 重验 AC-M3-1…5（重点 5.3 浅色/5.4 首屏、以及会话新建/切换）；结果回填后关账。
+- **2026-12-12 21:3x 用户复验 release25 报 AC-M3-1 "发一次显示两次"**：真因是双写——前端 `handleSend` 本地 `pushLocal` 回显 + 服务端 `handleUserMessage` 会 `publish("replay_user")` 入缓冲，两条都渲染成 user 块。修法：**去掉本地回显**，只认服务端 `replay_user`（刷新/重启也能从缓冲回放；SSE 断开时会话仍在缓冲，重连后补上）。已出 `release26`。
+- 交付物：`desktop/release26/`（setup 213,698,884B、portable zip 259,955,943B）；`accept-m2/m3/m1` 在 release26 上复跑全绿；`checklist-m3.md` 已改为 release26 路径。
+- **下一步**：用户装 `release26` 重验 AC-M3-1…5（重点 1 的"重启"与"发一条只出现一次"）；结果回填后关账。
 
 阶段 1 已完成（见下方历史）。
 

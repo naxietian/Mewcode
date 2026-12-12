@@ -55,3 +55,7 @@ desktop/release*/
 /.electron-cache/
 /.cache/
 /desktop/.cache/tmp/
+
+# 验收日志
+/.cache*/
+/.cache*-*.log*

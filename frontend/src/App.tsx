@@ -206,8 +206,8 @@ export default function App() {
 
   async function handleSend(text: string) {
     if (!token) return;
-    // 立即上屏：服务端不回显 user 消息，只发 assistant 增量
-    pushLocal({ kind: 'user', text });
+    // 不做本地回显：服务端会发 replay_user（入缓冲，刷新后也能回放），
+    // 本地再 push 一次就会出现"发一次显示两次"。
     try {
       await api.sendMessage(text);
       setLastError(null);
