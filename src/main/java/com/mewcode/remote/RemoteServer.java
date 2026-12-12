@@ -164,7 +164,21 @@ public class RemoteServer {
 
         // 下行只走 SSE；WebSocket 只保留上行指令（见 docs/02-protocol/transport.md §3）
         hub = new SseHub(4096, sessionId);
-        publish("commands", buildCommandList());
+
+        // 启动不自动新建会话：工作目录里有历史就打开最近一个；一个都没有才用 initAgent 建的
+        // 空会话（它在第一条消息落盘前不会出现在列表里）。新建只能由 POST /sessions 触发。
+        String startDir = System.getProperty("user.dir");
+        var existingSessions = SessionManager.listSessions(startDir);
+        if (!existingSessions.isEmpty()) {
+            String latestId = existingSessions.get(0).id();
+            var history = SessionManager.loadSession(startDir, latestId);
+            if (!history.isEmpty()) {
+                switchToSession(latestId, history);
+            }
+        }
+        if (hub.latestSeq() == 0) {
+            publish("commands", buildCommandList());
+        }
 
         // 打包后的前端在 classpath:/web（见 build.gradle.kts 的 shadowJar）：
         // 有就交给静态文件处理器，没有则退回内置说明页，开发模式用 Vite 代理。

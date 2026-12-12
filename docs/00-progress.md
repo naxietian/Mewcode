@@ -38,7 +38,9 @@
 - 复验：`release25`（setup 213,699,359B、portable zip 259,955,970B）`accept-m2 -Release release25` PASS、`accept-m3 -Release release25` PASS 4/4、`accept-m1` 7/7；前端 92、后端全绿。`docs/03-frontend/checklist-m3.md` 已全量改为 release25 路径。
 - **2026-12-12 21:3x 用户复验 release25 报 AC-M3-1 "发一次显示两次"**：真因是双写——前端 `handleSend` 本地 `pushLocal` 回显 + 服务端 `handleUserMessage` 会 `publish("replay_user")` 入缓冲，两条都渲染成 user 块。修法：**去掉本地回显**，只认服务端 `replay_user`（刷新/重启也能从缓冲回放；SSE 断开时会话仍在缓冲，重连后补上）。已出 `release26`。
 - 交付物：`desktop/release26/`（setup 213,698,884B、portable zip 259,955,943B）；`accept-m2/m3/m1` 在 release26 上复跑全绿；`checklist-m3.md` 已改为 release26 路径。
-- **下一步**：用户装 `release26` 重验 AC-M3-1…5（重点 1 的"重启"与"发一条只出现一次"）；结果回填后关账。
+- **2026-12-12 21:4x 用户复验 release26 报"每次重启都自动新建会话"**：启动时 `initAgent` 无条件 `SessionManager.newId()`，所以每次重启都多一条空会话。修法：`RemoteServer.run()` 在 `hub` 建好后先 `SessionManager.listSessions(workDir)`——有历史就 `switchToSession(最新一条, 历史消息)`（自动打开最近对话）；一条都没有才保留新建的空会话（它在第一条消息落盘前不进列表）。新建仍只由 `POST /sessions`（按钮）触发。出 `release27`。
+- 交付物：`desktop/release27/`（setup 213,699,523B、portable zip 259,956,016B）；`accept-m2/m3/m1` 在 release27 上复跑全绿；`checklist-m3.md` 改为 release27 路径并补"重启自动打开最近对话"的验收口径。
+- **下一步**：用户装 `release27` 重验 AC-M3-1（重点：重启后不多出新会话、最近对话自动打开、发一条只出现一次）；结果回填后关账。
 
 阶段 1 已完成（见下方历史）。
 
