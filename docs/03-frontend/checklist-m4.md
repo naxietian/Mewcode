@@ -5,6 +5,8 @@
 > 用法：在仓库根目录 `pwsh -NoProfile -File scripts/accept-m4.ps1`；有证书机器加 `-Signature valid`。
 >
 > 2026-12-13 补：B1 之前"右侧是个空框"其实待办面板的空态（模型还没规划任务）；现在空态不占位，模型规划后侧栏才出现。复验时**必须以"收到真实回复"为前提**——只看到发送气泡不代表链路通（曾因 `TodoWriteTool` schema 缺外壳触发 NPE，消息被静默丢弃，SSE 只回 `LoopComplete(0)`）。
+>
+> 2026-12-13 第二轮补（`bd7269a6`）：① B1 真根因是系统提示只教了 `TaskCreate`、从没提 `TodoWrite`，已新增 Planning 段并写成机械条款（"列 N 步计划"⇒同一轮先调 TodoWrite、N 项）；小模型可能仍不服从，**判断方法是看该会话 jsonl 里有没有 `TodoWrite` 的 tool_call**——有 call 但面板不出现才是前端 bug；② 新增 E 段：设置窗口的 API Key 掩码；③ 最新可复验产物是 `desktop\release-m4b`（`release-m4` 打包时 app.asar 被句柄锁住 EBUSY，故换目录）。
 
 ## 1. 自动验收（脚本）
 
@@ -21,7 +23,10 @@
 
 ## 2. 手工验收（每项先准备）
 
-准备：`java -jar build\libs\mewcode.jar --remote=19060`，浏览器打开日志里的 `http://127.0.0.1:PORT/?token=…`；
+准备（二选一）：
+- 桌面壳：`desktop\release-m4b\win-unpacked\启动-mewcode.cmd`（免安装，走 `MEWCODE_HOME` 复用现有配置），或安装 `desktop\release-m4b\mewcode-0.1.0-setup.exe`；
+- 纯后端：`java -jar build\libs\mewcode.jar --remote=19060`，浏览器打开日志里的 `http://127.0.0.1:PORT/?token=…`。
+
 并准备好后端已配置的模型（`~/.mewcode/config.yaml` 的 `api_key`）。
 
 ### A 段：签名
@@ -34,7 +39,7 @@
 ### B 段：待办面板
 | AC | 操作 | 发给 AI 的话 | 期望 |
 |---|---|---|---|
-| B1 | 新会话发送 | `列 3 步计划，第一步开始做` | 右侧面板 3 项，第 1 项"进行中"，其余"待办" |
+| B1 | 新会话发送 | `列 3 步计划，第一步开始做` | 右侧面板 3 项，第 1 项"进行中"，其余"待办"；若仍只有文字计划，先查会话 jsonl 有无 `TodoWrite` tool_call 再判 bug |
 | B2 | 同一会话继续 | `把第一项标记为已完成` | 面板实时变"已完成"，计数 1/3，不刷新 |
 | B3 | 刷新页面；重启应用 | — | 清单恢复，内容/状态一致 |
 | B4 | 切到另一会话再切回 | — | 两个会话各自清单正确，不串 |
@@ -59,6 +64,13 @@
 | D4 | 同时开 A、B 观察窗 | — | 两窗内容各自正确；后端日志两条 SSE |
 | D5 | 先关观察窗，再关主窗口 | — | 关观察窗后端不断；关主窗口后端退出、无残留 |
 
+### E 段：设置窗口 API Key 掩码
+| AC | 操作 | 期望 |
+|---|---|---|
+| E1 | 点"设置" | `API Key` 输入框里预填 `sk-ws-****xxxx` 形态（前后明文、中间 `****`），不是空框、也不是全黑点 |
+| E2 | 不改 Key 直接保存 | 不写配置，旧 Key 仍生效（发一句话能正常收到回复） |
+| E3 | 在输入框里粘贴新 Key 保存 | 覆写成功；重开设置显示新 Key 的掩码；旧 Key 失效 |
+
 ## 3. 已知限制 / 说明
 - A2 需要本机证书，默认走 A1 跳过路径（与阶段 2 一致）。
 - 终端 C3 的 `vim` 依赖系统安装；没有则用 `less` 代替（同样验证全屏）。
@@ -69,6 +81,7 @@
 |---|---|---|---|
 | 2026-12-13 | lead | **6/6 PASS** | `accept-m4.ps1`（无证书路径）：jar 85MB / 后端测试绿 / 前端 121 绿 + tsc 0 错 / 桌面 50 绿 / SSE 主路+观察路+404 OK / 安装包 208MB + `signing-skipped.txt` |
 | 2026-12-13 | lead | 观察窗证据 | 浏览器 `?observe=1&session=…`：显示历史、右上"只读观察"、无"＋ 新会话"/终端按钮、底部"只读观察：不能发送消息、审批或回答提问" |
+| 2026-12-13 | lead | 修复轮（`bd7269a6`） | 自动项：后端测试绿（+`PromptSectionsTest` 2 项）、前端 121 绿、桌面 53 绿（+`setup-window` 3 项）、tsc 0 错、jar 89,114,440B、`release-m4b` 安装包 218,090,463B @21:04；探针确认真实提示词下首个工具调用为 `TodoWrite`。**B1–B5、C 段、D 段、E 段仍待用户手工复验**（需桌面壳实际点击/发消息） |
 
 > 打包说明：本机首次失败于 `app-builder` 重新下载 Electron（卡 20+ 分钟）与 NSIS `!tempfile` 失败；
 > 已改为 `electronDist: node_modules/electron/dist` 离线复用 + `TEMP`/`TMP` 同时指向可写目录，详见 `signing.md`。
