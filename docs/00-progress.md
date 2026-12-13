@@ -42,7 +42,9 @@
 - 交付物：`desktop/release27/`（setup 213,699,523B、portable zip 259,956,016B）；`accept-m2/m3/m1` 在 release27 上复跑全绿；`checklist-m3.md` 改为 release27 路径并补"重启自动打开最近对话"的验收口径。
 - **2026-12-13 10:5x 用户复验 release27 报 AC-M3-5 导出失败**：保存对话框默认落到 `C:\Users\Lenovo\Downloads`，该目录 ACL 拒绝普通用户写入 → 弹「你没有权限在此位置中保存文件」；旧的 `<a download>` 也把文件写到 Chromium 默认下载目录，用户以为存到了 `win-unpacked`，实际没写成功（所以"保存了但没显示"）。修法：导出改走 preload IPC `export:save` → 主进程 `dialog.showSaveDialog`（默认 `Documents`）+ `fs.writeFile`；成功在页面顶部显示「已导出：<完整路径>」，失败显示具体错误。`downloadMarkdown` 在纯浏览器模式仍退回 `<a download>`。出 `release28`。
 - 交付物：`desktop/release28/`（setup 213,700,056B、portable zip 259,956,519B）；`accept-m2/m3/m1` 在 release28 上复跑全绿；`checklist-m3.md` 改为 release28 路径并重写 AC-M3-5 的验收口径（保存对话框 + 显示路径）。
-- **下一步**：用户装 `release28` 重验 AC-M3-1（重启不新增会话、发一条只出现一次）与 AC-M3-5（导出路径可见、文件可读）；结果回填后关账。
+- **2026-12-13 11:0x 用户要求"导出提示 3 秒后自动消失"**：新增 `frontend/src/lib/flash.ts` 的 `flashBanner(setBanner, text, ms=3000)`——到期只清自己写的文本（期间被"正在重连"覆盖时不动它）；`App.tsx` 的导出成功提示改用它，失败仍常驻显示具体错误。出 `release29`。
+- 交付物：`desktop/release29/`（setup 213,700,145B、portable zip 259,956,566B）；`accept-m2/m3/m1` 在 release29 上复跑全绿（前端 96 项）。
+- **下一步**：用户装 `release29` 复验 AC-M3-1 与 AC-M3-5；结果回填后关账。
 
 阶段 1 已完成（见下方历史）。
 

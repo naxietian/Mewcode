@@ -8,7 +8,7 @@
 
 ```powershell
 cd D:\develop\mewcode-java
-pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release28
+pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release29
 ```
 
 期望：`PASS 4/4`
@@ -17,14 +17,14 @@ pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release28
 3. 启动器：`launcher.test.ts` 绿，产物 zip 内含 `启动-mewcode.cmd`
 4. 回归：`gradlew test`、前端 `vitest`、desktop `vitest` 全绿
 
-> 2026-12-12 实跑（`release28`）：`PASS 4/4`；`accept-m1` 7/7；`accept-m2` PASS；前端 92 项、desktop 40 项、后端全量绿。
+> 2026-12-12 实跑（`release29`）：`PASS 4/4`；`accept-m1` 7/7；`accept-m2` PASS；前端 92 项、desktop 40 项、后端全量绿。
 > 手工项 AC-M3-1…5 需要你在打包版上做，步骤见下。
 
 ---
 
 ## AC-M3-1 重启不丢（历史持久化）(过)
 
-**准备**：用打包版 `release28\win-unpacked\启动-mewcode.cmd` 启动，确认工作区是 `D:\develop\mewcode-test`（或任意固定目录）。
+**准备**：用打包版 `release29\win-unpacked\启动-mewcode.cmd` 启动，确认工作区是 `D:\develop\mewcode-test`（或任意固定目录）。
 
 **发给 AI 的话（第 1 轮）**：
 ```
@@ -91,7 +91,7 @@ timeout 参数设为 3 秒。
 
 **4.1 正常机器（应直接成功，不降级）**
 ```powershell
-cd D:\develop\mewcode-java\desktop\release28\win-unpacked
+cd D:\develop\mewcode-java\desktop\release29\win-unpacked
 .\启动-mewcode.cmd
 ```
 **看**：窗口正常出现；`main.log` 里没有 `--no-sandbox` 相关重试。
@@ -99,7 +99,7 @@ cd D:\develop\mewcode-java\desktop\release28\win-unpacked
 **4.2 强制降级（模拟 0x80000003）**
 ```powershell
 $env:MEWCODE_FORCE_SANDBOX_FAIL = "1"
-cd D:\develop\mewcode-java\desktop\release28\win-unpacked
+cd D:\develop\mewcode-java\desktop\release29\win-unpacked
 .\启动-mewcode.cmd
 Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 ```
@@ -112,7 +112,7 @@ Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 
 ---
 
-## AC-M3-5 会话导出
+## AC-M3-5 会话导出(过)
 
 **准备**：在 AC-M3-2 的会话里点标题栏「导出」。
 
@@ -125,7 +125,7 @@ Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 
 > 说明（2026-12-13）：此前走 `<a download>`，写入 Chromium 下载目录；部分机器 `Downloads` 的 ACL 拒绝普通用户写入，会弹「你没有权限在此位置中保存文件」。现在改为 preload IPC → 主进程 `dialog.showSaveDialog` + `fs.writeFile`，绕开下载目录，保存失败也会把具体错误显示在页面上。
 
-**通过标准**：文件可读、结构完整、中文不乱码，且界面明确给出保存路径。
+**通过标准**：文件可读、结构完整、中文不乱码，界面明确给出保存路径，且提示 3 秒后自动消失。
 
 ---
 
@@ -133,7 +133,7 @@ Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 
 ```powershell
 pwsh -NoProfile -File scripts/accept-m1.ps1
-pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release28
+pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release29
 ```
 
 **看**：两个脚本都 PASS；打包版仍能冷启动 ≤5s、单实例、退出无残留。

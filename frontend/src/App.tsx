@@ -12,6 +12,7 @@ import { readToken, stripToken } from './lib/token';
 import { decide, type Decision } from './lib/approval';
 import { sessionToMarkdown } from './export/markdown';
 import { downloadMarkdown, exportFilename } from './export/download';
+import { flashBanner } from './lib/flash';
 import { useSessionStore } from './stores/session';
 import { useStreamStore } from './stores/stream';
 import { useUiStore } from './stores/ui';
@@ -349,7 +350,7 @@ export default function App() {
       if (!result.saved && result.error) {
         setLastError(`导出失败：${result.error}`);
       } else if (result.saved && result.path) {
-        setBanner(`已导出：${result.path}`);
+        flashBanner(setBanner, `已导出：${result.path}`);
       }
     } catch (e) {
       setLastError(`导出失败：${e instanceof Error ? e.message : String(e)}`);
@@ -385,5 +386,6 @@ export default function App() {
     </MantineProvider>
   );
 }
+
 
 
