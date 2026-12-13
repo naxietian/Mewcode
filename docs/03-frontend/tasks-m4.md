@@ -1,0 +1,39 @@
+# 阶段 4 任务清单（tasks-m4）
+
+> 计划：`plan-m4-signing-todo-terminal-windows.md`（v1.0，2026-12-13 批准）
+> 规格：`spec-m4.md`（v1.0，2026-12-13 批准）
+> 执行方式：**Native**（本会话逐任务 TDD，四段完成后整体 reviewer）
+> 状态：进行中（A1 起）
+
+## 任务表
+
+| # | 任务 | 段 | 状态 | 证据 |
+|---|---|---|---|---|
+| 1 | 签名决策纯函数（resolveSigningPlan/signCommand/skippedNotice） | A | ☐ | `desktop/scripts/signing.test.js` |
+| 2 | 构建接入签名 + verify-signature.ps1 + signing.md | A | ☐ | `npm run dist` 产物 + `signing-skipped.txt` |
+| 3 | TodoStore + TodoWriteTool + 会话落盘 | B | ☐ | `TodoWriteToolTest`、`SessionManagerTodosTest` |
+| 4 | `todo_update` 事件与契约（events.md v1.1） | B | ☐ | `EventMappingTest` |
+| 5 | 执行器发事件 + 服务端注册/持久化/切换装载 | B | ☐ | `StreamingExecutorTest` |
+| 6 | 前端待办面板（TodoPanel + reduce + Shell aside） | B | ☐ | `TodoPanel.test.tsx`、`reduce.test.ts` |
+| 7 | 终端会话/注册表（可注入工厂）+ pty4j 依赖 | C | ☐ | `TerminalSessionTest` |
+| 8 | `/terminal` WS + 帧协议 + transport.md v1.1 | C | ☐ | `TerminalFramesTest` + 手工冒烟 |
+| 9 | 前端终端面板（xterm、字节级、会话跟随） | C | ☐ | `TerminalPanel.test.tsx`、`base64.test.ts` |
+| 10 | 打包/运行时/进程回收验证 | C | ☐ | jar + jlink 冒烟，无残留进程 |
+| 11 | 会话事件总线注册表 + `/events?session=` | D | ☐ | `SessionHubsTest` |
+| 12 | 桌面壳观察窗（URL/级联/IPC/生命周期） | D | ☐ | `observe.test.ts`、`ipc.test.ts` |
+| 13 | 前端观察模式（只读、指定会话 SSE、右键开窗） | D | ☐ | `observe.test.ts`、`Shell.test.tsx` |
+| 14 | 观察窗联调（双路 SSE、只读证据） | D | ☐ | 手工证据 |
+| 15 | `accept-m4.ps1` + `checklist-m4.md` + 进度关账 | E | ☐ | 6/6 PASS |
+
+## 验收映射
+
+| 段 | spec AC | 自动化 | 手工 |
+|---|---|---|---|
+| A | AC-M4-A1/A2/A3 | verify-signature.ps1 + accept 第 5 步 | 有证书机器复验（可选） |
+| B | AC-M4-B1…B5 | 后端 3 组测试 + 前端 2 组 | B1/B2 真实会话观察 |
+| C | AC-M4-C1…C6 | TerminalSession/Frames 测试 + accept 第 4 步 | C1–C5 终端交互、C6 隔离 |
+| D | AC-M4-D1…D5 | SessionHubs/observe/Shell 测试 | 双窗口联调截图 |
+
+## 偏差记录（执行中追加）
+
+- （2026-12-13）无。
