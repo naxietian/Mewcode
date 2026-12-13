@@ -35,6 +35,9 @@ import com.mewcode.subagent.SubAgentTaskManager;
 import com.mewcode.task.TaskList;
 import com.mewcode.task.TaskTools;
 import com.mewcode.teams.TeamManager;
+import com.mewcode.terminal.TerminalFrames;
+import com.mewcode.terminal.TerminalRegistry;
+import com.mewcode.terminal.TerminalSession;
 import com.mewcode.tool.ToolRegistry;
 import com.mewcode.tool.impl.AskUserTool;
 import com.mewcode.tool.impl.ToolSearchTool;
@@ -97,6 +100,8 @@ public class RemoteServer {
      */
     private final Map<String, List<EventEnvelope>> sessionBuffers = new ConcurrentHashMap<>();
     private final ServerToken serverToken = ServerToken.fromEnvironment();
+    /** 每会话一个终端进程；只有应用退出或显式关闭才回收（spec C3/C6）。 */
+    private final TerminalRegistry terminals = TerminalRegistry.withPty4j();
 
     // ── Agent 核心组件 ────────────────────────────────────────────────
     private Agent agent;
@@ -355,8 +360,76 @@ public class RemoteServer {
                     });
                     ws.onMessage(ctx -> handleWsMessage(ctx, ctx.message()));
                 })
+                // 终端（spec C2）：独立 WS，与事件流分开——大流量/高频输入不占 /ws 的主干
+                .ws("/terminal", ws -> {
+                    Map<WsContext, String> attached = new ConcurrentHashMap<>();
+                    ws.onConnect(ctx -> {
+                        if (!OriginPolicy.isAllowed(ctx.header("Origin"))) {
+                            ctx.closeSession(1008, "forbidden origin");
+                            return;
+                        }
+                        if (!serverToken.matches(ctx.queryParam("token"))) {
+                            ctx.closeSession(1008, "unauthorized");
+                        }
+                    });
+                    ws.onMessage(ctx -> {
+                        var frame = TerminalFrames.parse(ctx.message());
+                        switch (frame.type()) {
+                            case OPEN -> {
+                                int cols = frame.cols() == null ? 120 : frame.cols();
+                                int rows = frame.rows() == null ? 30 : frame.rows();
+                                try {
+                                    terminals.get(frame.sessionId())
+                                            .filter(s -> !s.isAlive())
+                                            .ifPresent(s -> terminals.close(frame.sessionId()));
+                                    TerminalSession session = terminals.getOrCreate(
+                                            frame.sessionId(), System.getProperty("user.dir"), cols, rows);
+                                    attached.put(ctx, frame.sessionId());
+                                    // 先抓快照再挂监听：快照与首帧之间丢的字节极小，换来"不重复回放"
+                                    byte[] buffered = session.buffered();
+                                    session.start(bytes -> sendQuiet(ctx, TerminalFrames.output(bytes)),
+                                            () -> sendQuiet(ctx, TerminalFrames.exit(-1)));
+                                    sendQuiet(ctx, TerminalFrames.ready(frame.sessionId(),
+                                            TerminalRegistry.defaultShell(), cols, rows, buffered));
+                                    log("终端打开 session=%s cols=%s rows=%s", frame.sessionId(), cols, rows);
+                                } catch (RuntimeException error) {
+                                    // C6：启动失败只影响终端面板，事件流/聊天照常
+                                    sendQuiet(ctx, TerminalFrames.unavailable(String.valueOf(error.getMessage())));
+                                }
+                            }
+                            case INPUT -> withAttached(ctx, attached, session -> {
+                                try {
+                                    session.write(frame.data());
+                                } catch (Exception error) {
+                                    sendQuiet(ctx, TerminalFrames.unavailable(error.getMessage()));
+                                }
+                            });
+                            case RESIZE -> withAttached(ctx, attached, session -> {
+                                if (frame.cols() != null && frame.rows() != null) {
+                                    session.resize(frame.cols(), frame.rows());
+                                }
+                            });
+                            case CLOSE -> {
+                                String sessionId = attached.remove(ctx);
+                                if (sessionId != null) {
+                                    terminals.get(sessionId).ifPresent(s -> s.setDataListener(null));
+                                }
+                            }
+                        }
+                    });
+                    ws.onClose(ctx -> {
+                        // 关面板/断线只解除跟随，进程继续跑（C3）
+                        String sessionId = attached.remove(ctx);
+                        if (sessionId != null) {
+                            terminals.get(sessionId).ifPresent(s -> s.setDataListener(null));
+                        }
+                    });
+                })
                 // 只监听回环地址：这是"没有第二台机器能连"这一前提的根
                 .start("127.0.0.1", port);
+
+        // 退出时回收所有 PTY，不留孤儿 shell（C3）。taskkill /F 走不到这里由 pty4j 句柄兜底。
+        Runtime.getRuntime().addShutdownHook(new Thread(terminals::closeAll, "terminal-reaper"));
 
         // 带令牌的完整地址：复制到浏览器即可，避免把令牌粘进路径导致 401 重连
         System.out.printf("%n  Remote UI: http://127.0.0.1:%d/?token=%s%n", port, serverToken.value());
@@ -1316,5 +1389,30 @@ public class RemoteServer {
             case "agent" -> HookEngine.ActionType.AGENT;
             default -> HookEngine.ActionType.COMMAND;
         };
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // 终端 WS 辅助（spec C2）
+    // ────────────────────────────────────────────────────────────────────
+
+    /** 终端读线程 / WS 回调里发帧：连接已断时静默丢弃，不能把泵线程带崩。 */
+    private static void sendQuiet(WsContext ctx, String text) {
+        try {
+            ctx.send(text);
+        } catch (RuntimeException ignored) {
+            // 客户端已断开
+        }
+    }
+
+    /** 对"当前连接已打开终端"的行帧执行动作；没开就回一条可读错误。 */
+    private void withAttached(WsContext ctx, Map<WsContext, String> attached,
+                              java.util.function.Consumer<TerminalSession> action) {
+        String sessionId = attached.get(ctx);
+        if (sessionId == null) {
+            sendQuiet(ctx, TerminalFrames.unavailable("尚未打开终端，先发 terminal_open"));
+            return;
+        }
+        terminals.get(sessionId).ifPresentOrElse(action,
+                () -> sendQuiet(ctx, TerminalFrames.unavailable("会话终端已回收")));
     }
 }

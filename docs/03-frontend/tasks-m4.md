@@ -16,7 +16,7 @@
 | 5 | 执行器发事件 + 服务端注册/持久化/切换装载 | B | ☑ | `TodoWiringTest`（工具→队列→落盘→装载）+ `SessionManagerTodosTest` + `TodoStoreTest` 全绿 |
 | 6 | 前端待办面板（TodoPanel + reduce + Shell aside） | B | ☑ | `TodoPanel.test.tsx` 3 + `reduce.test.ts` reduceTodos 4，前端 103 测试全绿 |
 | 7 | 终端会话/注册表（可注入工厂）+ pty4j 依赖 | C | ☑ | `TerminalSessionTest` 6 + `TerminalSmokeTest`（真 ConPTY 回显）；pty4j 0.14.0 |
-| 8 | `/terminal` WS + 帧协议 + transport.md v1.1 | C | ☐ | `TerminalFramesTest` + 手工冒烟 |
+| 8 | `/terminal` WS + 帧协议 + transport.md v1.1 | C | ☑ | `TerminalFramesTest` 6 绿 + 编译通过；复用/只解除跟随/错误帧已在路由内实现，C3 真机验收留 D 段 |
 | 9 | 前端终端面板（xterm、字节级、会话跟随） | C | ☐ | `TerminalPanel.test.tsx`、`base64.test.ts` |
 | 10 | 打包/运行时/进程回收验证 | C | ☐ | jar + jlink 冒烟，无残留进程 |
 | 11 | 会话事件总线注册表 + `/events?session=` | D | ☐ | `SessionHubsTest` |

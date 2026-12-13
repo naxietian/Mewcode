@@ -1,6 +1,6 @@
-# 传输契约 v1.0（已批准）
+# 传输契约 v1.1（终端帧为计划内新增，待审批）
 
-> 状态：**已批准 v1.0（2026-12-07）**。上位文件：[events.md](events.md)、[architecture.md](../01-architecture.md)
+> 状态：**v1.0 已批准（2026-12-07）；v1.1 增加 `/terminal` 终端帧，随阶段 4 计划批准**。上位文件：[events.md](events.md)、[architecture.md](../01-architecture.md)
 > 内容：端点表、SSE 细节、WS 帧、REST 约定、鉴权、生命周期时序、幂等与错误处理。
 > 与 events.md 的分工：events.md 定义**事件语义**，本文定义**它们怎么在路上走**。
 
@@ -11,6 +11,7 @@
 | `GET` | `/` | 托管前端单页 | 壳/浏览器 |
 | `GET` | `/events` | SSE 下行事件流 | 前端 |
 | `WS` | `/ws` | 上行指令 | 前端 |
+| `WS` | `/terminal` | 终端字节流（base64 帧，独立连接） | 前端（阶段 4） |
 | `POST` | `/messages` | 发送用户消息 | 前端 |
 | `POST` | `/approvals/{id}` | 审批答复 | 前端 |
 | `GET` | `/approvals` | 查询未决审批 | 前端（重连/刷新时） |
@@ -164,3 +165,59 @@ POST /messages
 - [ ] 历史消息走 `/sessions/{id}/messages` 还是 SSE 重放
 - [ ] token 走 cookie 还是 `Authorization` 头
 - [ ] `pong` 走 WS 还是 SSE
+
+## 10. 终端 WebSocket（`/terminal`，v1.1 新增）
+
+### 10.1 为什么单独一条 WS
+
+终端是**任意字节流 + 高频按键 + 大块输出**（构建日志可能一次几十 KB），
+塞进 `/ws` 的 JSON 指令主干会拖慢事件通道。因此：独立连接、独立帧、互不影响
+（spec C5：终端不可用不影响聊天）。
+
+### 10.2 上行帧（前端 → 服务端）
+
+全部是文本 JSON；字节数据一律 **base64**（不假设 UTF-8，ANSI 转义照原样）。
+
+```json
+{"type":"terminal_open","sessionId":"2026-12-13-1430-ab12","cols":120,"rows":30}
+{"type":"terminal_input","data":"ZWNobyBoaQ0K"}
+{"type":"terminal_resize","cols":100,"rows":40}
+{"type":"terminal_close"}
+```
+
+| 帧 | 必填 | 说明 |
+|---|---|---|
+| `terminal_open` | `sessionId`；`cols`/`rows` 可选（默认 120×30，夹取 2–1000） | 首次打开或切回该会话：复用已有进程并回放缓冲（C3） |
+| `terminal_input` | `data`（base64，解码后 ≤ 256KB） | 按键/粘贴；写入 PTY |
+| `terminal_resize` | `cols`/`rows` | 窗口尺寸变化 |
+| `terminal_close` | — | 只停止跟随（进程保留）；关应用才回收 |
+
+### 10.3 下行帧（服务端 → 前端）
+
+```json
+{"type":"terminal_ready","sessionId":"…","shell":"pwsh.exe","cols":120,"rows":30,"buffered":"<base64>"}
+{"type":"terminal_output","data":"<base64>"}
+{"type":"terminal_exit","code":-1}
+{"type":"terminal_error","message":"终端不可用：ConPTY 不可用"}
+```
+
+| 帧 | 触发 |
+|---|---|
+| `terminal_ready` | `terminal_open` 成功的确认；`buffered` 是滚动缓冲快照（前 512KB 内最新内容，C3） |
+| `terminal_output` | PTY 有新输出（大小不定，前端追加到 xterm） |
+| `terminal_exit` | 进程退出（`code` 未知时为 -1）；前端标"进程已退出"，可重开 |
+| `terminal_error` | 打不开/写失败；**只影响终端面板**，事件流与聊天继续（C6） |
+
+### 10.4 鉴权与边界
+
+- 与 `/ws` 相同：仅回环监听；`onConnect` 校验 `Origin` 与 `?token=`，失败 `closeSession(1008)`。
+- 同一连接同时只跟随一个会话；对未 open 的连接发 input/resize → 回 `terminal_error`，不崩连接。
+- 断开连接（关面板/断网）只解除跟随，PTY 存活；重新 open 复用进程（C3 的核心验收点）。
+- 不做逐帧 `seq`：终端语义是"字节流"，快照 + 增量即可；重放靠 `buffered`。
+
+### 10.5 版本记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1.0 | 2026-12-07 | 初版（SSE/WS/REST/鉴权） |
+| v1.1 | 2026-12-13 | 新增 `/terminal` 终端帧（§10）；端点表补一行 |
