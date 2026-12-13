@@ -35,12 +35,14 @@ extraFiles:
 
 asar: true
 
-# 打完后补 exe 图标/版本（见 scripts/afterPack.js）
+# 打完后补 exe 图标/版本并签名（见 scripts/afterPack.js）；安装包在 afterAllArtifactBuild 里签
 afterPack: scripts/afterPack.js
+afterAllArtifactBuild: scripts/afterAllArtifactBuild.js
 
 win:
   icon: assets/icon.ico
-  # 不签名；exe 的图标/版本由 scripts/afterPack.js 用缓存 rcedit 补
+  # 签名由 scripts/signing.js 决定：有 WIN_CSC_LINK+CSC_KEY_PASSWORD 时 signtool 签，
+  # 没有时跳过并写 signing-skipped.txt（不阻断构建）。exe 的图标/版本由 afterPack 用缓存 rcedit 补
   # （electron-builder 自带的 rcedit 步骤要解压 winCodeSign，这台机器上 7z 会失败）。
   # 干净机器若 .cache 里没有 rcedit，afterPack 会跳过并打印提示。
   signAndEditExecutable: false

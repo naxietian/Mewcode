@@ -9,8 +9,8 @@
 
 | # | 任务 | 段 | 状态 | 证据 |
 |---|---|---|---|---|
-| 1 | 签名决策纯函数（resolveSigningPlan/signCommand/skippedNotice） | A | ☐ | `desktop/scripts/signing.test.js` |
-| 2 | 构建接入签名 + verify-signature.ps1 + signing.md | A | ☐ | `npm run dist` 产物 + `signing-skipped.txt` |
+| 1 | 签名决策纯函数（resolveSigningPlan/signCommand/skippedNotice） | A | ☑ | `desktop/scripts/signing.test.mjs` 5 测试绿（ea1905a8） |
+| 2 | 构建接入签名 + verify-signature.ps1 + signing.md | A | ☑ | 构建成功 + `release/signing-skipped.txt`（78B）；setup.exe 213,700,145B 未签名 exit=2；yml 增加 `afterAllArtifactBuild` 与 `compression: normal` |
 | 3 | TodoStore + TodoWriteTool + 会话落盘 | B | ☐ | `TodoWriteToolTest`、`SessionManagerTodosTest` |
 | 4 | `todo_update` 事件与契约（events.md v1.1） | B | ☐ | `EventMappingTest` |
 | 5 | 执行器发事件 + 服务端注册/持久化/切换装载 | B | ☐ | `StreamingExecutorTest` |
@@ -37,3 +37,5 @@
 ## 偏差记录（执行中追加）
 
 - （2026-12-13）无。
+- （2026-12-13）A2：本机 `%LOCALAPPDATA%`/`%TEMP%` ACL 拒绝，打包须设 `ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE`/`TEMP` 到工作区；已写入 `signing.md` 并将在 `accept-m4.ps1` 内置。
+- （2026-12-13）A1：测试文件用 `signing.test.mjs`（ESM + createRequire 加载 CJS 实现），计划里写的 `.test.js` 在无 `"type":"module"` 的 package.json 下无法用 `import`；实现仍为 CJS 供 electron-builder `require()`。
