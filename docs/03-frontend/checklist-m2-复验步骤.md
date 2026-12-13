@@ -6,6 +6,18 @@
 > 建议按顺序做：先做第 1 节（会重置配置），最后做第 12 节（安装/卸载）。
 > 第 1 节特别说明：判定"需要首次配置"的范围包括 `%USERPROFILE%\.mewcode\config.yaml`、`config.json` 的 `lastProject`、以及程序目录旁的 `data\.mewcode\config.yaml`。本仓库自带 `D:\develop\mewcode-java\.mewcode\config.yaml`，如果你从仓库根目录启动打包版，它也会被读；复现首启前先改名。
 
+> 这几个路径分别是什么（一次说清）：
+>
+> | 路径 | 谁读/谁写 | 作用 | 移走后 |
+> |---|---|---|---|
+> | `%USERPROFILE%\.mewcode\config.yaml` | Java 后端读；桌面「设置 API Key」写 | **用户级**配置：providers（base_url/model/api_key）、mcp_servers、hooks、permission_mode。项目级找不到时用它；都找不到后端直接报 "No config file found" | 下次启动弹首次设置窗（没有 Key 不能跑） |
+> | `<exe目录>\data\.mewcode\config.yaml` | 同上，但 `-Duser.home` 被指到 `<exe目录>\data` | **重定向后的"用户级"配置**。`%USERPROFILE%`/`%LOCALAPPDATA%` 不可写时，`resolveRuntimeHome()` 按 home → `%LOCALAPPDATA%\mewcode-home` → `<exe>\data` → `%TEMP%\mewcode-home` 逐级回退，选中的目录成为 jar 的"用户主目录"，配置/会话/记忆都落这里 | 同用户级：视为没配置 |
+> | `D:\develop\mewcode-java\.mewcode\config.yaml` | Java 后端读（cwd 下的项目级配置） | **项目级**配置，优先于用户级；仓库自带，给开发和"从仓库根启动"用 | 只影响从仓库根启动；打包后从别的目录启动本来就读不到 |
+> | `<userData>\config.json`（本机 `<exe>\data\userdata\config.json`） | Electron 主进程读写 | **壳自己的**状态：`lastProject`、`recentProjects`、窗口尺寸、主题。与 API Key 无关 | 只丢"上次打开的目录/窗口大小"，不丢 Key |
+>
+> 一句话：`config.yaml` 决定后端"能不能跑"（Key/模型/MCP），`config.json` 决定壳"上次停在哪"（目录/窗口）。首启判定看前者有没有可用 provider key；`lastProject` 只影响首启后默认打开哪个目录。
+
+
 ## 0. 准备（1 分钟）
 
 ```powershell
