@@ -153,6 +153,7 @@ pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release29
 | AC-M3-6 回归 | ✅ | `accept-m1` 7/7 + `accept-m2 -Release release29` PASS；打包版冷启动、单实例、退出无残留均正常 |
 
 **结论（2026-12-13 用户独立复验，release29）**：AC-M3-1…6 全部通过，阶段 3 验收闭环；无阻塞项。
+**关账复核（2026-12-13，主会话）**：`accept-m3 -Release release29` 独立复跑 PASS 4/4，产物与文档一致。
 
 
 **卡住时抓三样**：截图/录屏、`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log` 末 30 行、`main.log` 末 30 行（userData 被重定向时在程序目录旁，见 `checklist-m2-复验步骤.md` 的说明）。

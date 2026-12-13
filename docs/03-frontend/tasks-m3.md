@@ -3,7 +3,7 @@
 > 配套 [plan-m3-experience.md](plan-m3-experience.md)。只勾这张表，细节回查 plan。
 > 规则：一个任务 = 一次提交；验证没过不许勾。验收在 [checklist-m3.md](checklist-m3.md)。
 > 范围：历史持久化、工具输出流式、启动器沙箱降级、会话导出。PTY/看板/多窗口留 m4。
-> 状态：**待批准**（2026-12-11）。批准后从 T1 开始。
+> 状态：**完成**（2026-12-13，`release29` 用户复验 AC-M3-1…6 全过；`accept-m3` PASS 4/4）。
 
 | # | 任务 | 文件（建/改） | 验证 | 状态 |
 |---|---|---|---|---|
@@ -21,6 +21,17 @@
 | 12 | `accept-m3.ps1` | `scripts/accept-m3.ps1` | 4 步全 PASS（历史/流式单测/启动器/导出+回归） | ☑（release24：PASS 4/4） |
 | 13 | `checklist-m3.md` 回填 | `docs/03-frontend/checklist-m3.md` | 自动项全绿；手工项结果已写 | ☑（自动项已回填；手工 AC-M3-1…5 待用户） |
 | 14 | 文档与进度收口 | `02-protocol/transport.md`（chunk 语义/历史来源）、`00-progress.md`、本表 | `git status` 干净；进度「下一步」指向 m4 或合并 | ☑ |
+
+## 追加（2026-12-11 ~ 12-13 验收反馈，计划外）
+
+| # | 事项 | 文件 | 验证 | 状态 |
+|---|---|---|---|---|
+| A1 | 会话名显示时间戳 / 空会话 activate 404 / 新建会话不刷新 / 发送乐观上屏 | `RemoteServer`（`sessionList`、`activate`）、`App.tsx`、`Shell.tsx` | `accept-m3` + 手工：新建会话能发消息、列表出现 | ☑（`251663c6`，release25） |
+| A2 | AC-M3-1"发一次显示两次"：去掉前端本地回显，只认服务端 `replay_user` | `App.tsx` | 手工：发一次只出现一条；刷新后仍在 | ☑（`08b45b0b`，release26） |
+| A3 | 每次重启自动新建会话 → 启动复用最近一条历史会话 | `RemoteServer.run()` | 手工：重启后自动打开最近对话，不产生空会话 | ☑（`d04ef268`，release27） |
+| A4 | AC-M3-5 导出失败（Downloads ACL）→ 主进程 `dialog.showSaveDialog` + `fs.writeFile`，页面显示完整路径 | `desktop/src/ipc.ts`、`preload.ts`、`App.tsx`、`export/download.ts` | 手工：保存到文档目录成功并显示路径 | ☑（`ace17517`，release28） |
+| A5 | 导出成功提示 3 秒自动消失 | `frontend/src/lib/flash.ts`、`App.tsx` | 手工：提示 3 秒消失；失败提示常驻 | ☑（`3b355ac5`，release29） |
+| A6 | 文档：`config.yaml` 与 `config.json`、目录回退各自的作用写清楚 | `docs/` | 阅读 | ☑（`9d5f60af`） |
 
 ## 每任务固定动作
 
@@ -46,3 +57,4 @@
 - **T12 未新增验收步骤**：原定 4 步已覆盖历史/流式/启动器/回归，直接跑通，没有为凑数加步骤。
 - **回归**：`accept-m1` 7/7（前端 **92** 项、1000 块 792ms）；`accept-m2 -Release release24` PASS（desktop **40** 项、单实例/启动器/产物结构全过）；后端全量绿。
 - **验收管道坑**：`pwsh -File xxx.ps1 | Select-Object -Last N` 在脚本退出后可能因管道句柄挂住（本次卡了 10 分钟）；跑验收直接执行脚本、不要再接管道。
+- **关账复核（2026-12-13）**：`accept-m3 -Release release29` 由主会话独立复跑 **PASS 4/4**；最终产物 `release29`：setup 213,700,145B、portable zip 259,956,566B；`tasks-m3` T1–T14 + A1–A6 全部 ☑。

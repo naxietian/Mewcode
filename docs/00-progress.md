@@ -19,34 +19,29 @@
 
 ## 当前阶段
 
-阶段 2 **已关账**（2026-12-11，交付 `desktop/release23/`）：用户独立复验 AC-E1–E11 + 专项 5.1–5.5 全过；`accept-m2` PASS 7/7；desktop 38 项、前端 80 项、后端全绿。
-- 交付物：`release23\mewcode-0.1.0-setup.exe`（213,695,121B）、`release23\mewcode-0.1.0-portable.zip`（264,556,306B）、`win-unpacked\启动-mewcode.cmd`。
-- 分支只剩 `main`（`564f4fb2`）；阶段 1/2 文档已归档，`tasks-m2` 全部 ☑。
-- 遗留仅两项环境问题（托盘图标本机不显示、`%LOCALAPPDATA%` ACL 导致 userData 重定向），均有兜底，不阻塞。
+**阶段 1 / 2 / 3 全部关账**（2026-12-13），交付 `desktop/release29/`：
 
-阶段 3 **计划已写，待审批**（2026-12-11）：
-- 范围（用户拍板）：历史持久化、工具输出流式、启动器沙箱降级、会话导出；PTY 终端/待办面板/多窗口留 m4。
-- 文档：`docs/03-frontend/plan-m3-experience.md`、`tasks-m3.md`、`checklist-m3.md`。
-- 关键设计：`ToolOutput` 线程上下文 + `StreamingExecutor` 接 `tool_output_chunk`；`BashTool` 改泵线程并修「`readAllBytes` 在 `waitFor` 前」的超时 bug；`.cmd` 启动器按退出码 `0x80000003/0xC0000005` 降级 `--no-sandbox`；导出走 `Blob`，不新增 IPC。
-- 批准后从 `tasks-m3` T1 开始。
-- 进度：T1–T14 全部完成（2026-12-11）。自动验收 `accept-m3` PASS 4/4；回归 `accept-m1` 7/7、`accept-m2 -Release release24` PASS；前端 92、desktop 40、后端全绿。
-- 交付物：`desktop/release24/`（setup 213,699,485B、portable zip 259,955,827B、`win-unpacked\启动-mewcode.cmd` 621B）。
-- **2026-12-11 20:2x 用户复验 release24 报三连：会话名显示时间戳、右上角一直"重连中"、发出的消息被吞、点「新建会话」列表不显示。已修并出 `release25`**：
-  1. 会话名：`sessionList` 空标题改为 `"新会话"`，`Shell` 回退文案同步。
-  2. "重连中" + 消息被吞的真因：新建的会话没落盘 → 前端 `activate` 收到 404 → 切换 effect 直接返回，**从不 `conn.start()`**；而 `POST /messages` 照发（服务端执行成功），事件没人接。修法：activate 对空会话改为"新建同 id 空会话"（不再 404）；前端 404 兜底拉列表切回服务端当前会话，其他错误也 `conn.start()`；`handleSend` 补 `pushLocal` 乐观上屏。
-  3. 新建会话不显示：`handleNewSession` 创建后主动 `listSessions()` 刷新。
-- 复验：`release25`（setup 213,699,359B、portable zip 259,955,970B）`accept-m2 -Release release25` PASS、`accept-m3 -Release release25` PASS 4/4、`accept-m1` 7/7；前端 92、后端全绿。`docs/03-frontend/checklist-m3.md` 已全量改为 release25 路径。
-- **2026-12-12 21:3x 用户复验 release25 报 AC-M3-1 "发一次显示两次"**：真因是双写——前端 `handleSend` 本地 `pushLocal` 回显 + 服务端 `handleUserMessage` 会 `publish("replay_user")` 入缓冲，两条都渲染成 user 块。修法：**去掉本地回显**，只认服务端 `replay_user`（刷新/重启也能从缓冲回放；SSE 断开时会话仍在缓冲，重连后补上）。已出 `release26`。
-- 交付物：`desktop/release26/`（setup 213,698,884B、portable zip 259,955,943B）；`accept-m2/m3/m1` 在 release26 上复跑全绿；`checklist-m3.md` 已改为 release26 路径。
-- **2026-12-12 21:4x 用户复验 release26 报"每次重启都自动新建会话"**：启动时 `initAgent` 无条件 `SessionManager.newId()`，所以每次重启都多一条空会话。修法：`RemoteServer.run()` 在 `hub` 建好后先 `SessionManager.listSessions(workDir)`——有历史就 `switchToSession(最新一条, 历史消息)`（自动打开最近对话）；一条都没有才保留新建的空会话（它在第一条消息落盘前不进列表）。新建仍只由 `POST /sessions`（按钮）触发。出 `release27`。
-- 交付物：`desktop/release27/`（setup 213,699,523B、portable zip 259,956,016B）；`accept-m2/m3/m1` 在 release27 上复跑全绿；`checklist-m3.md` 改为 release27 路径并补"重启自动打开最近对话"的验收口径。
-- **2026-12-13 10:5x 用户复验 release27 报 AC-M3-5 导出失败**：保存对话框默认落到 `C:\Users\Lenovo\Downloads`，该目录 ACL 拒绝普通用户写入 → 弹「你没有权限在此位置中保存文件」；旧的 `<a download>` 也把文件写到 Chromium 默认下载目录，用户以为存到了 `win-unpacked`，实际没写成功（所以"保存了但没显示"）。修法：导出改走 preload IPC `export:save` → 主进程 `dialog.showSaveDialog`（默认 `Documents`）+ `fs.writeFile`；成功在页面顶部显示「已导出：<完整路径>」，失败显示具体错误。`downloadMarkdown` 在纯浏览器模式仍退回 `<a download>`。出 `release28`。
-- 交付物：`desktop/release28/`（setup 213,700,056B、portable zip 259,956,519B）；`accept-m2/m3/m1` 在 release28 上复跑全绿；`checklist-m3.md` 改为 release28 路径并重写 AC-M3-5 的验收口径（保存对话框 + 显示路径）。
-- **2026-12-13 11:0x 用户要求"导出提示 3 秒后自动消失"**：新增 `frontend/src/lib/flash.ts` 的 `flashBanner(setBanner, text, ms=3000)`——到期只清自己写的文本（期间被"正在重连"覆盖时不动它）；`App.tsx` 的导出成功提示改用它，失败仍常驻显示具体错误。出 `release29`。
-- 交付物：`desktop/release29/`（setup 213,700,145B、portable zip 259,956,566B）；`accept-m2/m3/m1` 在 release29 上复跑全绿（前端 96 项）。
-- **下一步**：用户装 `release29` 复验 AC-M3-1 与 AC-M3-5；结果回填后关账。
+- 阶段 3 四件套（历史持久化、工具输出流式、启动器沙箱降级、会话导出）全部落地；用户独立复验 AC-M3-1…6 全过（结果见 `checklist-m3.md` 结果表）。
+- 本会话复核：`accept-m3 -Release release29` **PASS 4/4**；用户侧 `accept-m1` 7/7、`accept-m2` PASS。
+- 交付物：`release29\mewcode-0.1.0-setup.exe`（213,700,145B）、`mewcode-0.1.0-portable.zip`（259,956,566B）、`win-unpacked\启动-mewcode.cmd`。
+- 自动口径：前端 **96** 项、desktop **40** 项、后端全量绿。
+- 分支只剩 `main`；`tasks-m0..m3` 全部 ☑；阶段 1/2/3 文档在 `docs/` 归档。
 
-阶段 1 已完成（见下方历史）。
+**遗留（均有兜底，不阻塞交付）**：托盘图标本机通知区域不显示；`%LOCALAPPDATA%` ACL 导致 userData 重定向；静默安装 `/S` 被本机安全软件拦（手动向导正常）；PTY 终端 / 待办面板 / 多窗口未做（见「下一步」的 m4 候选）。
+
+## 阶段 3 收尾（2026-12-13，完成）
+
+验收反馈修复（release25→29，均计划外，已进主线）：
+
+1. **release25**：会话名显示时间戳（空标题→"新会话"）；新建会话后右上角一直"重连中"+消息被吞（activate 对新会话 404 → 前端从不 `conn.start()`；改为空会话 activate 不 404 + 前端 404/错误兜底 + `pushLocal` 乐观上屏）；新建会话列表不刷新。
+2. **release26**：AC-M3-1"发一次显示两次"——本地回显 + 服务端 `replay_user` 双写；改为只认服务端事件（刷新/重连可从缓冲补回）。
+3. **release27**：每次重启自动新建会话——启动时复用最近一条历史会话，无历史才新建空会话。
+4. **release28**：AC-M3-5 导出失败——`Downloads` 目录 ACL 拒绝写入；改为 preload IPC → 主进程 `dialog.showSaveDialog`（默认文档）+ `fs.writeFile`，页面显示「已导出：<完整路径>」/具体错误；纯浏览器模式仍退回 `<a download>`。
+5. **release29**：导出提示 3 秒自动消失（`frontend/src/lib/flash.ts`；失败提示常驻）。
+
+计划内、明确留到 m4 的动机：PTY 终端需要原生依赖；待办面板缺 todo 工具契约；多窗口牵动单实例/端口模型。
+
+阶段 1/2 已完成（见下方历史）。
 
 - **已知环境限制（必须遵守，用户 2026-12-09 明确要求写进文档）**：
   1. `C:\Users\Lenovo\AppData\Roaming\mewcode-desktop` 的所有者是 `BUILTIN\Administrators`，ACL 授权表里 `CodexSandboxUsers` 只有 `(RX)`；普通权限进程在这个目录创建 Chromium 单实例锁文件失败（`Lock file can not be created! Error code: 5`），窗口起不来。**已由 userData 重定向解决（见下条），无需管理员**。
@@ -111,13 +106,16 @@
   - `build.gradle.kts`：shadowJar 把 `frontend/dist` 打进 jar 的 `web/`；`RemoteServer` 静态托管 + 令牌白名单
   - `scripts/accept-m1.ps1`（6 步）+ `docs/03-frontend/checklist-v1.md`（自动项已填、手工项待用户）
 - [x] 阶段 1 自动验收全绿（2026-12-08）：前端 66 passed、1000 块渲染 810ms、后端全量绿、jar 内含 `web/`、鉴权/补发/缺口/下行帧全对
+- [x] 阶段 2（Electron 壳）实现与验收（2026-12-09 ~ 12-11，`release23`）：desktop 主进程/打包/首启设置/主题/日志窗/崩溃恢复；`accept-m2` PASS 7/7；用户 AC-E1–E11 全过
+- [x] 阶段 3（体验补全）实现与验收（2026-12-11 ~ 12-13，`release29`）：历史持久化、工具输出流式（顺带修超时挂死 bug）、启动器沙箱降级、Markdown 导出；`accept-m3` PASS 4/4；用户 AC-M3-1…6 全过
 
 ## 下一步（按序）
 
-1. 用户按 `docs/03-frontend/checklist-v1.md` 手工执行 AC1–AC9（约 15 分钟），把结果填回该文件
-2. 手工项若有失败：按清单里的现象描述定位，修完重跑 `accept-m1.ps1` + 对应手工项
-3. 阶段 1 判定完成后，写阶段 2（Electron 壳）的 `plan-m2` + `tasks-m2`，走同样的"计划 → 审批 → 执行"三段
-4. 历史只回溯到本进程的环形缓冲（重启即空）；持久化历史（落盘/会话文件）留到阶段 2 后再议
+阶段 1–3 已全部关账，当前无排期任务。若要继续：
+
+1. **m4 候选（需先出 spec/plan 再开工）**：PTY 终端面板（F19，需原生依赖）；待办/计划面板（F20，需先定 todo 工具契约）；多窗口/多项目并行（牵动单实例与端口模型）。
+2. **可选加固**：安装包代码签名（降低 SmartScreen/杀软对静默安装的拦截）；把 `--no-sandbox` 自动降级扩展到安装版快捷方式（需要无控制台的启动器）。
+3. **日常维护**：新会话先读本文件；改协议走 `docs/02-protocol/events.md` 并补契约测试；每个阶段按 `plan → tasks → checklist` 三段走。
 
 ## 未决问题（下次必须先问）
 
