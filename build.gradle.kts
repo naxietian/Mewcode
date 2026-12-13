@@ -38,6 +38,9 @@ dependencies {
     // Web server (Remote mode)
     implementation("io.javalin:javalin:6.6.0")
 
+    // PTY 终端（C 段）：ConPTY / Unix pty 的跨平台封装
+    implementation("org.jetbrains.pty4j:pty4j:0.14.0")
+
     // Config & JSON
     implementation("org.yaml:snakeyaml:2.2")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.21.3")
@@ -67,3 +70,4 @@ tasks.distZip { dependsOn(tasks.shadowJar) }
 tasks.distTar { dependsOn(tasks.shadowJar) }
 tasks.startScripts { dependsOn(tasks.shadowJar) }
 tasks.named("startShadowScripts") { dependsOn(tasks.jar) }
+
