@@ -59,3 +59,15 @@ desktop/release*/
 # 验收日志
 /.cache*/
 /.cache*-*.log*
+
+# 推送前清理（2026-12-13）：运行日志不入库
+logs/
+*.log
+
+# Gradle wrapper 运行时产物：下载临时文件、native 库、解压后的发行版
+gradle/wrapper/.tmp/
+gradle/wrapper/native/
+gradle/wrapper/wrapper/
+
+# 反向例外：wrapper jar 必须随仓库走，否则 clone 下来 gradlew 直接跑不起来
+!gradle/wrapper/gradle-wrapper.jar
