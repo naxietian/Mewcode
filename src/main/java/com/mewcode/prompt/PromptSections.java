@@ -124,6 +124,32 @@ public final class PromptSections {
         return new Section("ExecutingActions", 30, EXECUTING_ACTIONS_CONTENT);
     }
 
+    // ── Priority 35: Planning & Todos ───────────────────────────────────
+
+    static final String PLANNING_CONTENT = """
+            # Planning with todos
+
+            For any task that takes more than one step -- a feature, a refactor, a multi-file change, \
+            or anything the user asks you to plan or work through step by step -- keep the work \
+            visible with the TodoWrite tool instead of only describing the plan in chat text:
+             - Create the todo list before you start, with one concrete imperative step per item \
+            (for example "写 palindrome.py", "补测试", "跑一版验证").
+             - Keep exactly one item in_progress at a time, mark it completed as soon as that step \
+            actually finishes, then move to the next item.
+             - "列 N 步计划" means exactly N items in TodoWrite, in that same turn and before any other \
+            tool call -- never a prose plan only. If the task is vague, pick the most sensible reading \
+            and write the steps; do not run ls/git/read files first to guess what the task might be.
+             - If the request also says to start ("第一步开始做"), call TodoWrite first with the first \
+            item in_progress, then execute that step.
+
+            The client renders the todo list in a side panel, so a plan written only as chat text \
+            is not something the user can watch progress on. Single trivial actions do not need a \
+            todo list.""";
+
+    public static Section planningSection() {
+        return new Section("Planning", 35, PLANNING_CONTENT);
+    }
+
     // ── Priority 40: Using Tools ────────────────────────────────────────
 
     static final String USING_TOOLS_CONTENT = """
@@ -136,8 +162,11 @@ public final class PromptSections {
                - Use Glob instead of find or ls for finding files
                - Use Grep instead of grep or rg for searching file contents
                - Reserve Bash exclusively for system commands and operations that require shell execution
-             - Use TaskCreate to plan and track work when a task has 3+ steps. Mark each task completed \
-            as soon as it's done; don't batch.
+             - Use TodoWrite to plan and track work when a task has 3+ steps: pass the full list each \
+            time, mark exactly one item in_progress, and mark each item completed as soon as it's done \
+            -- don't batch. The user watches this list in a side panel, so it must be TodoWrite rather \
+            than a plan written in chat text. TaskCreate/TaskList are a separate task board, not the \
+            todo list the panel shows.
              - You can call multiple tools in a single response. If tools are independent of each other, \
             call them all in parallel for maximum efficiency. Only call tools sequentially when one \
             depends on the result of another.

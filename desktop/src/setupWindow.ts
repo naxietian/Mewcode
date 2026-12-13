@@ -5,7 +5,8 @@
 import { BrowserWindow, dialog, ipcMain, nativeTheme, screen } from 'electron';
 import type { SetupValues } from './setup';
 
-function html(defaults: Partial<SetupValues>): string {
+/** 生成设置窗的内联 HTML。导出是为了能在单测里断言掩码/预填行为（不依赖 Electron）。 */
+export function setupWindowHtml(defaults: Partial<SetupValues> & { apiKeyMasked?: string }): string {
   const d = JSON.stringify(defaults).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -41,7 +42,7 @@ function html(defaults: Partial<SetupValues>): string {
 <p class="sub">填一次即可，保存在 ~/.mewcode/config.yaml。之后可从菜单「文件 → 设置 API Key…」修改。</p>
 <label>API Key</label>
 <p class="hint" id="keyHint"></p>
-<input id="apiKey" type="password" placeholder="留空 = 不修改现有 Key" autofocus>
+<input id="apiKey" type="text" placeholder="粘贴 API Key" autofocus>
 <label>Base URL</label>
 <input id="baseUrl">
 <label>模型名</label>
@@ -67,7 +68,12 @@ function html(defaults: Partial<SetupValues>): string {
   const d = ${d};
   const $ = (id) => document.getElementById(id);
   const masked = d.apiKeyMasked || '';
-  if (masked) { $('keyHint').textContent = '当前已保存：' + masked + '（留空则不修改，填入新值则覆盖）'; }
+  const keyEl = $('apiKey');
+  if (masked) {
+    keyEl.value = masked;
+    keyEl.addEventListener('focus', () => { if (keyEl.value === masked) keyEl.select(); });
+    $('keyHint').textContent = '当前已保存（中间打码）。不修改就保持原样，直接粘贴新 Key 会覆盖。';
+  }
   $('baseUrl').value = d.baseUrl || 'https://api.deepseek.com/v1';
   $('model').value = d.model || 'deepseek-v4.1-flash-1017';
   $('protocol').value = d.protocol || 'openai-compat';
@@ -80,7 +86,8 @@ function html(defaults: Partial<SetupValues>): string {
   };
   $('save').onclick = async () => {
     const err = $('err');
-    const keepKey = !!masked && !$('apiKey').value.trim();
+    const keyNow = $('apiKey').value.trim();
+    const keepKey = !!masked && (!keyNow || keyNow === masked);
     const v = {
       apiKey: $('apiKey').value,
       keepKey,
@@ -196,10 +203,8 @@ function open(opts: SetupWindowOptions, onWin: (win: BrowserWindow) => void): Pr
     win.once('ready-to-show', () => {
       if (!win.isVisible() && !win.isDestroyed()) win.show();
     });
-    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html(opts.defaults)));
+void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(setupWindowHtml(opts.defaults)));
   });
 }
-
-
 
 
