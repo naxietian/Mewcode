@@ -339,12 +339,21 @@ export default function App() {
     );
   }
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const title = sessions.find((s) => s.sessionId === currentId)?.title;
-    downloadMarkdown(
-      exportFilename(title),
-      sessionToMarkdown(blocks, { title, exportedAt: new Date(), decisions }),
-    );
+    try {
+      const result = await downloadMarkdown(
+        exportFilename(title),
+        sessionToMarkdown(blocks, { title, exportedAt: new Date(), decisions }),
+      );
+      if (!result.saved && result.error) {
+        setLastError(`导出失败：${result.error}`);
+      } else if (result.saved && result.path) {
+        setBanner(`已导出：${result.path}`);
+      }
+    } catch (e) {
+      setLastError(`导出失败：${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   return (
@@ -376,3 +385,5 @@ export default function App() {
     </MantineProvider>
   );
 }
+
+

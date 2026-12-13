@@ -18,6 +18,7 @@ describe('preload 暴露面', () => {
       'backendUrl',
       'openLogs',
       'recentProjects',
+      'saveFile',
       'selectProject',
       'switchProject',
     ]);
@@ -31,12 +32,14 @@ describe('preload 暴露面', () => {
     await api.recentProjects();
     await api.openLogs();
     await api.backendUrl();
+    await api.saveFile('a.md', '# hi');
     expect(invoke.mock.calls).toEqual([
       ['project:select'],
       ['project:switch', 'C:\\proj'],
       ['project:recent'],
       ['logs:open'],
       ['backend:url'],
+      ['export:save', 'a.md', '# hi'],
     ]);
   });
 });

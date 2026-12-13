@@ -19,17 +19,19 @@ function deps(overrides: Partial<IpcDeps> = {}): IpcDeps {
     recentProjects: vi.fn(() => ['C:\\a']),
     openLogs: vi.fn(),
     getUrl: vi.fn(() => 'http://127.0.0.1:5200/?token=x'),
+    saveFile: vi.fn(async () => ({ saved: true, path: 'C:\\Docs\\a.md' })),
     ...overrides,
   };
 }
 
 describe('IPC 白名单', () => {
-  it('注册 5 个通道且转发到依赖', async () => {
+  it('注册 6 个通道且转发到依赖', async () => {
     handlers.clear();
     const d = deps();
     registerIpc(d);
     expect([...handlers.keys()].sort()).toEqual([
       'backend:url',
+      'export:save',
       'logs:open',
       'project:recent',
       'project:select',
@@ -37,8 +39,10 @@ describe('IPC 白名单', () => {
     ]);
     await handlers.get('project:select')!({});
     await handlers.get('project:switch')!({}, 'C:\\b');
+    await handlers.get('export:save')!({}, 'a.md', '# hi');
     expect(d.selectProject).toHaveBeenCalled();
     expect(d.switchProject).toHaveBeenCalledWith('C:\\b');
+    expect(d.saveFile).toHaveBeenCalledWith('a.md', '# hi');
     expect(handlers.get('project:recent')!({})).toEqual(['C:\\a']);
     expect(handlers.get('backend:url')!({})).toBe('http://127.0.0.1:5200/?token=x');
   });

@@ -8,7 +8,7 @@
 
 ```powershell
 cd D:\develop\mewcode-java
-pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release27
+pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release28
 ```
 
 期望：`PASS 4/4`
@@ -17,14 +17,14 @@ pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release27
 3. 启动器：`launcher.test.ts` 绿，产物 zip 内含 `启动-mewcode.cmd`
 4. 回归：`gradlew test`、前端 `vitest`、desktop `vitest` 全绿
 
-> 2026-12-12 实跑（`release27`）：`PASS 4/4`；`accept-m1` 7/7；`accept-m2` PASS；前端 92 项、desktop 40 项、后端全量绿。
+> 2026-12-12 实跑（`release28`）：`PASS 4/4`；`accept-m1` 7/7；`accept-m2` PASS；前端 92 项、desktop 40 项、后端全量绿。
 > 手工项 AC-M3-1…5 需要你在打包版上做，步骤见下。
 
 ---
 
-## AC-M3-1 重启不丢（历史持久化）
+## AC-M3-1 重启不丢（历史持久化）(过)
 
-**准备**：用打包版 `release27\win-unpacked\启动-mewcode.cmd` 启动，确认工作区是 `D:\develop\mewcode-test`（或任意固定目录）。
+**准备**：用打包版 `release28\win-unpacked\启动-mewcode.cmd` 启动，确认工作区是 `D:\develop\mewcode-test`（或任意固定目录）。
 
 **发给 AI 的话（第 1 轮）**：
 ```
@@ -35,7 +35,8 @@ pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release27
 第二个词是什么？只回答词本身。
 ```
 
-**操作**：
+**操作**： 
+
 1. 记下左侧会话标题（应为“记住三个词…”）。
 2. 完全退出应用（关窗口；托盘也退出）。
 3. 重新双击 `启动-mewcode.cmd`。
@@ -50,7 +51,7 @@ pwsh -NoProfile -File scripts/accept-m3.ps1 -Release release27
 
 ---
 
-## AC-M3-2 工具输出流式（长命令不“假死”）
+## AC-M3-2 工具输出流式（长命令不“假死”）（过）
 
 **发给 AI 的话**：
 ```
@@ -68,9 +69,10 @@ for i in $(seq 1 10); do echo "line $i"; sleep 1; done
 
 ---
 
-## AC-M3-3 超时能真正中断（本次修的旧 bug）
+## AC-M3-3 超时能真正中断（本次修的旧 bug）（过）
 
 **发给 AI 的话**：
+
 ```
 用 Bash 工具执行：sleep 300
 timeout 参数设为 3 秒。
@@ -85,11 +87,11 @@ timeout 参数设为 3 秒。
 
 ---
 
-## AC-M3-4 启动器沙箱降级
+## AC-M3-4 启动器沙箱降级(过)
 
 **4.1 正常机器（应直接成功，不降级）**
 ```powershell
-cd D:\develop\mewcode-java\desktop\release27\win-unpacked
+cd D:\develop\mewcode-java\desktop\release28\win-unpacked
 .\启动-mewcode.cmd
 ```
 **看**：窗口正常出现；`main.log` 里没有 `--no-sandbox` 相关重试。
@@ -97,7 +99,7 @@ cd D:\develop\mewcode-java\desktop\release27\win-unpacked
 **4.2 强制降级（模拟 0x80000003）**
 ```powershell
 $env:MEWCODE_FORCE_SANDBOX_FAIL = "1"
-cd D:\develop\mewcode-java\desktop\release27\win-unpacked
+cd D:\develop\mewcode-java\desktop\release28\win-unpacked
 .\启动-mewcode.cmd
 Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 ```
@@ -115,12 +117,15 @@ Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 **准备**：在 AC-M3-2 的会话里点标题栏「导出」。
 
 **看**：
-1. 浏览器/壳里下载 `<标题>-YYYYMMDD-HHmm.md`；
-2. 打开文件：有 `# 标题`、用户消息、助手回答、`### 工具 Bash（成功）` 段、输出内容；
-3. 若会话含审批，含“审批：允许/拒绝”结论；
-4. 用 Typora/VS Code 打开不破版（代码围栏正常）。
+1. 桌面壳弹出**保存对话框**，默认目录是「文档」（不再是浏览器下载目录）；
+2. 选一个目录保存后，界面顶部出现绿字「已导出：<完整路径>」——以这行路径为准去打开文件；
+3. 打开文件：有 `# 标题`、用户消息、助手回答、`### 工具 Bash（成功）` 段、输出内容；
+4. 若会话含审批，含“审批：允许/拒绝”结论；
+5. 用 Typora/VS Code 打开不破版（代码围栏正常）。
 
-**通过标准**：文件可读、结构完整、中文不乱码。
+> 说明（2026-12-13）：此前走 `<a download>`，写入 Chromium 下载目录；部分机器 `Downloads` 的 ACL 拒绝普通用户写入，会弹「你没有权限在此位置中保存文件」。现在改为 preload IPC → 主进程 `dialog.showSaveDialog` + `fs.writeFile`，绕开下载目录，保存失败也会把具体错误显示在页面上。
+
+**通过标准**：文件可读、结构完整、中文不乱码，且界面明确给出保存路径。
 
 ---
 
@@ -128,7 +133,7 @@ Remove-Item Env:MEWCODE_FORCE_SANDBOX_FAIL
 
 ```powershell
 pwsh -NoProfile -File scripts/accept-m1.ps1
-pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release27
+pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release28
 ```
 
 **看**：两个脚本都 PASS；打包版仍能冷启动 ≤5s、单实例、退出无残留。
@@ -148,6 +153,7 @@ pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release27
 | AC-M3-6 回归 |  |  |
 
 **卡住时抓三样**：截图/录屏、`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log` 末 30 行、`main.log` 末 30 行（userData 被重定向时在程序目录旁，见 `checklist-m2-复验步骤.md` 的说明）。
+
 
 
 

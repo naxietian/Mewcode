@@ -5,6 +5,7 @@
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, shell } from 'electron';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { backendUrl, buildSpawnPlan, newToken, pickPort, stopBackend, waitHealthy } from './backend';
 import { DEFAULT_CONFIG, type DesktopConfig, mergeConfig, normalizeRecent } from './config';
@@ -539,8 +540,37 @@ export async function switchProject(dir: string): Promise<void> {
   await restartBackend();
 }
 
+/** 导出会话：主进程弹保存框并直接写盘，绕开 Chromium 下载目录的权限限制。 */
+export async function saveSessionFile(
+  filename: string,
+  content: string,
+): Promise<{ saved: boolean; path?: string; error?: string }> {
+  const parent = liveWindow();
+  // 默认放"文档"，不放下载目录（部分机器 Downloads 的 ACL 会拒绝普通用户写入）
+  const defaultPath = join(app.getPath('documents'), filename);
+  const options = {
+    title: '导出会话',
+    defaultPath,
+    filters: [{ name: 'Markdown', extensions: ['md'] }],
+  };
+  const r = parent
+    ? await dialog.showSaveDialog(parent, options)
+    : await dialog.showSaveDialog(options);
+  if (r.canceled || !r.filePath) {
+    return { saved: false };
+  }
+  try {
+    await fsp.writeFile(r.filePath, content, 'utf8');
+    logLine('main', `export saved path=${r.filePath}`);
+    return { saved: true, path: r.filePath };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    logLine('main', `export failed path=${r.filePath} error=${msg}`);
+    return { saved: false, error: msg };
+  }
+}
+
 export async function restartBackend(): Promise<void> {
-  // 串行化：菜单连点/切换项目与改 Key 叠加时，后一次等前一次完成，避免抢同一个子进程。
   restartGate = restartGate.then(async () => {
     expectingExit = true;
     try {
@@ -587,6 +617,7 @@ app.whenReady().then(async () => {
       recentProjects: () => config.recentProjects,
       openLogs: () => openLogsFolder(),
       getUrl: () => backend.url,
+      saveFile: saveSessionFile,
     });
     MenuSet();
     // 首启（开发态仓库里有配置，不会触发）：先让用户填 Key，再起后端。

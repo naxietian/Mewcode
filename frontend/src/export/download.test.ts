@@ -4,9 +4,11 @@ import { downloadMarkdown, exportFilename } from './download';
 describe('downloadMarkdown', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    delete (globalThis as { mewcodeDesktop?: unknown }).mewcodeDesktop;
+    vi.unstubAllGlobals();
   });
 
-  it('创建带 download 属性的链接并点击', () => {
+  it('浏览器模式：创建带 download 属性的链接并点击', async () => {
     const createObjectURL = vi.fn(() => 'blob:fake');
     const revokeObjectURL = vi.fn();
     vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
@@ -21,11 +23,29 @@ describe('downloadMarkdown', () => {
       return el;
     });
 
-    downloadMarkdown('会话.md', '# hi');
+    const r = await downloadMarkdown('会话.md', '# hi');
 
+    expect(r.saved).toBe(true);
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clicked).toEqual(['会话.md']);
-    vi.unstubAllGlobals();
+  });
+
+  it('桌面壳：走 preload 的 saveFile，不再用 <a download>', async () => {
+    const saveFile = vi.fn(async () => ({ saved: true, path: 'C:\\Docs\\a.md' }));
+    (globalThis as { mewcodeDesktop?: unknown }).mewcodeDesktop = { saveFile };
+
+    const r = await downloadMarkdown('a.md', '# hi');
+
+    expect(saveFile).toHaveBeenCalledWith('a.md', '# hi');
+    expect(r).toEqual({ saved: true, path: 'C:\\Docs\\a.md' });
+  });
+
+  it('桌面壳写盘失败时把错误回传（不静默吞掉）', async () => {
+    (globalThis as { mewcodeDesktop?: unknown }).mewcodeDesktop = {
+      saveFile: async () => ({ saved: false, error: 'EACCES' }),
+    };
+
+    await expect(downloadMarkdown('a.md', 'x')).resolves.toEqual({ saved: false, error: 'EACCES' });
   });
 });
 

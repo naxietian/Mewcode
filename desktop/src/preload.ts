@@ -7,4 +7,7 @@ contextBridge.exposeInMainWorld('mewcodeDesktop', {
   recentProjects: (): Promise<string[]> => ipcRenderer.invoke('project:recent'),
   openLogs: (): Promise<void> => ipcRenderer.invoke('logs:open'),
   backendUrl: (): Promise<string> => ipcRenderer.invoke('backend:url'),
+  /** 导出会话：主进程弹保存框并写盘；返回 {saved,path} 或 {saved:false,error}。 */
+  saveFile: (filename: string, content: string): Promise<{ saved: boolean; path?: string; error?: string }> =>
+    ipcRenderer.invoke('export:save', filename, content),
 });
