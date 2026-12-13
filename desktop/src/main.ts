@@ -79,6 +79,9 @@ interface RuntimeHome {
  */
 function resolveRuntimeHome(): RuntimeHome {
   const candidates = [
+    // 显式覆盖（免安装目录的启动器会指到仓库 .cache/mewcode-home）：
+    // electron-builder 每次重打包都会清空 win-unpacked，home 放在里面就得重走设置向导。
+    ...(process.env.MEWCODE_HOME ? [process.env.MEWCODE_HOME] : []),
     app.getPath('home'),
     join(process.env.LOCALAPPDATA ?? app.getPath('temp'), 'mewcode-home'),
     join(dirname(process.execPath), 'data'),
@@ -756,7 +759,6 @@ app.on('window-all-closed', () => {
   // 关闭主窗口即退出；但首启设置窗关闭时主窗口还没建，不能在这里退出（否则填完 Key 就"没有弹窗"了）。
   if (!quitting && mainWindowReady) void shutdown();
 });
-
 
 
 

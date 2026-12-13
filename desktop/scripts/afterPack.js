@@ -61,6 +61,31 @@ function signExe(plan, exe) {
   console.log('[afterPack] exe 已签名');
 }
 
+/**
+ * 关掉 Electron 的 RunAsNode fuse。
+ *
+ * 不关的后果：从 VS Code / 其它 Electron 应用的终端里启动 mewcode.exe 时，
+ * 环境里带着 ELECTRON_RUN_AS_NODE=1，exe 会当纯 node 跑——不加载 app.asar、
+ * 无窗口，参数也按 node 解析（stderr 报 "bad option: --no-sandbox"），表现为
+ * "双击/敲命令没反应"且退出码 0，极难排查。关掉后该环境变量对 exe 完全失效。
+ *
+ * @electron/fuses 是 ESM 包，afterPack.js 是 CJS，所以用动态 import。
+ * 只写 RunAsNode 一项：flipFuses 对未列出的 fuse 写入 INHERIT，保持原值。
+ * 失败不阻断打包（缺依赖时仍能出包，只是少一层保护）。
+ */
+async function disableRunAsNodeFuse(exe) {
+  try {
+    const fuses = await import('@electron/fuses');
+    const sentinels = await fuses.flipFuses(exe, {
+      version: fuses.FuseVersion.V1,
+      [fuses.FuseV1Options.RunAsNode]: false,
+    });
+    console.log(`[afterPack] RunAsNode fuse 已关闭（sentinels=${sentinels}）`);
+  } catch (error) {
+    console.log(`[afterPack] 关闭 RunAsNode fuse 失败（不阻断打包）：${String((error && error.message) || error).slice(0, 300)}`);
+  }
+}
+
 exports.default = async function afterPack(context) {
   if (process.platform !== 'win32') return;
   const exe = join(context.appOutDir, 'mewcode.exe');
@@ -69,6 +94,8 @@ exports.default = async function afterPack(context) {
     return;
   }
   editExeResources(context, exe, join(__dirname, '..', 'assets', 'icon.ico'));
+  // 必须在签名之前改 fuse：flipFuses 会重写 exe 字节，先改后签。
+  await disableRunAsNodeFuse(exe);
 
   const plan = resolveSigningPlan(process.env);
   if (plan.mode === 'signtool') {

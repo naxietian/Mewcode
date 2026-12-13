@@ -313,3 +313,15 @@
 - **验证**：`gradlew test --tests '*TodoWriteToolTest*' --tests '*TodoWiringTest*'` 绿；`frontend` `tsc` 0 错 + vitest **121** 项绿；`npm run build` 后重打 jar（89,113,750B，含 `web/assets/index-DsWiS4kM.js`）并重打安装包；用**打包内**的 `release\win-unpacked\resources\mewcode.jar` 真机冒烟：`healthz=200`、首页引用新 bundle、发「只回复两个字：收到」→ `stream_text` / `stream_end` / `loop_complete`（`totalTurns:1`）。
 - **教训**：`accept-m4` 的协议冒烟只测了 SSE 事件形状，没有真的发一条消息让 agent 跑一轮；以后冒烟应至少包含「发一句话 → 收到 `stream_end`」。已在 checklist 复验步骤里要求真实发一条。
 
+### 2026-12-13 启动入口与打包加固：RunAsNode fuse、MEWCODE_HOME、win-unpacked 刷新
+
+用户报「`release\win-unpacked\mewcode.exe` 双击没反应」「到底装哪个包」。查清两个启动坑并加固：
+
+- **双击 exe 无窗口**：不带参数启动时，本机 Chromium 沙箱初始化即崩，退出码 `-2147483645`（`0x80000003`）；崩溃发生在 JS 之前，`main.ts` 里补 `--no-sandbox` 的 relaunch 来不及。免安装目录要双击同目录的 `双击这里启动-mewcode.cmd`（正常先起，检测到该退出码再带 `--no-sandbox` 重启）；安装包快捷方式由 `desktop/scripts/installer.nsh` 直接带参数。
+- **`ELECTRON_RUN_AS_NODE`**：从 VS Code 等 Electron 应用的终端启动会继承 `ELECTRON_RUN_AS_NODE=1`，exe 被当纯 node 跑、秒退且退出码 0（stderr 报 `bad option: --no-sandbox`）。启动器现在先清 `ELECTRON_RUN_AS_NODE` / `ELECTRON_NO_ATTACH_CONSOLE`，再起 exe。
+- **RunAsNode fuse**：`desktop/scripts/afterPack.js` 用 `@electron/fuses`（devDependency 2.1.3）在 `editExeResources` 之后、签名之前把 `FuseV1Options.RunAsNode` 置 DISABLE，日志 `[afterPack] RunAsNode fuse 已关闭（sentinels=1）`；读回 fuse wire `index0=48`（DISABLE）。即使环境带 `ELECTRON_RUN_AS_NODE=1`，exe 也不再变成 node。
+- **重打包不丢配置**：electron-builder 每次重建 `appOutDir`（清空 `win-unpacked`），home 在里面就得重走设置向导。`desktop/src/main.ts` 的 `resolveRuntimeHome()` 增加 `MEWCODE_HOME` 首选候选；仓库内启动器检测到 `..\..\..\.cache` 时把 home 指到 `<repo>\.cache\mewcode-home`，所以免安装目录重打包后配置保留。安装版不受影响（无该环境变量，仍按 `%LOCALAPPDATA%` 的既有顺序）。
+- **启动器硬约束**：必须是纯 ASCII + CRLF（cmd.exe 按 OEM 码页读批处理，UTF-8 中文注释会破坏解析），`desktop/test/launcher.test.ts` 有断言；改它时用 `[System.IO.File]::WriteAllText(..., Encoding::ASCII)` 写。
+- **验证**：desktop `npm run build` 0 错、vitest 10 文件 50 项绿；新产物 `desktop\release-latest\win-unpacked`（exe 20:16:36、app.asar 20:16:35、`mewcode.jar` 18:14:21 未变）、`release-latest\mewcode-0.1.0-setup.exe` 218,089,118B；用 `启动-mewcode.cmd` 启动 → 窗口「mewcode 设置」、`<repo>\.cache\mewcode-home\.mewcode` 被创建（说明 home 覆盖生效）。
+- **踩坑（打包）**：`desktop\release\win-unpacked\resources\app.asar` 被一个长期句柄占用（Restart Manager 报持有者 `DeepSeek Harness`），导致 `npm run dist` 反复 `⨯ EBUSY: resource busy or locked, unlink ...app.asar`，旧目录删不掉、改名也被拒。绕法：`electron-builder --win nsis --publish never --config.directories.output=release-next` 出到独立目录，再整理成 `release-latest`。**以后重打包前先确认没有进程/句柄占用 `app.asar`**。
+- **遗留**：`desktop\release\win-unpacked` 还是 20:09 的旧产物且被占用，`release\mewcode-0.1.0-setup.exe` 已更新为 20:16 版；重启 DSH 释放句柄后可直接删旧目录，统一用 `release-latest`。
