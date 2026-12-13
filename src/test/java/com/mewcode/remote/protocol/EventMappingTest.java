@@ -92,4 +92,19 @@ class EventMappingTest {
         assertNull(EventCodec.from(perm), "审批 id 由 ApprovalRegistry 生成，codec 不负责");
         assertNull(EventCodec.from(ask), "追问 id 由 ApprovalRegistry 生成，codec 不负责");
     }
+
+    @Test
+    void todoUpdateMapsItems() {
+        var items = List.of(
+                new com.mewcode.todo.TodoStore.Item("t1", "写测试", "in_progress", 1),
+                new com.mewcode.todo.TodoStore.Item("t2", "实现", "pending", null));
+        var p = EventCodec.from(new AgentEvent.TodoUpdateEvent(items));
+        assertEquals("todo_update", p.type());
+        @SuppressWarnings("unchecked")
+        List<com.mewcode.todo.TodoStore.Item> out =
+                (List<com.mewcode.todo.TodoStore.Item>) ((Map<?, ?>) p.data()).get("items");
+        assertEquals(2, out.size());
+        assertEquals("in_progress", out.get(0).status());
+        assertNull(out.get(1).priority());
+    }
 }

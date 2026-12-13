@@ -100,4 +100,16 @@ class TodoStoreTest {
         List<TodoStore.Item> items = store.merge(List.of(todo("x", "pending")));
         assertEquals("t1", items.get(0).id());
     }
+
+    @Test
+    void replaceRestoresSnapshotAndContinuesIds() {
+        TodoStore store = new TodoStore();
+        store.replace(List.of(new TodoStore.Item("t3", "恢复的", "completed", null)));
+        assertEquals(1, store.items().size());
+        List<TodoStore.Item> next = store.merge(List.of(
+                Map.of("id", "t3", "content", "恢复的", "status", "completed"),
+                todo("新任务", "pending")));
+        assertEquals(2, next.size());
+        assertEquals("t4", next.get(1).id());
+    }
 }

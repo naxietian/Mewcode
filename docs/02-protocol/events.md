@@ -1,6 +1,6 @@
-# 事件契约 v1.0（已批准）
+# 事件契约 v1.1（已批准）
 
-> 状态：**已批准 v1.0（2026-12-07）**，字段与命名已冻结。此后只允许"加字段/加类型"，不允许改名或改语义。
+> 状态：**v1.1（2026-12-13，阶段 4 新增 `todo_update`）**；v1.0 字段与命名仍冻结。此后只允许"加字段/加类型"，不允许改名或改语义。
 > 上位文件：[spec-visual-v1.md](../03-frontend/spec-visual-v1.md)；选型依据：[frontend-selection-checklist.md](../frontend-selection-checklist.md) §1.5、§4
 > 机器可读版本：`schema/`（待生成）；本文与 schema 冲突时以 schema 为准。
 
@@ -78,6 +78,7 @@
 | `approval_expired` | `id`, `reason` | 审批超时失效 | F11/F12 |
 | `approval_cancelled` | `id`, `reason` | 审批被中断取消 | F11/F12 |
 | `context_usage` | `inputTokens`, `maxContext`, `percent` | 上下文占比（与 `usage` 合并或并存，待定） | F15 |
+| `todo_update` | `items[{id, content, status(pending/in_progress/completed), priority?}]` | 待办整表更新（每次都是完整列表，不是增量） | spec-m4 B2 |
 
 ### 3.3 预留（v1 不下发，前端须忽略）
 
@@ -140,6 +141,13 @@ pending ─────────┤
 - [ ] 追问是否允许部分回答
 - [ ] `file_change` 的 `before/after` 是全量内容还是补丁（影响大文件与带宽）
 - [ ] 是否需要 `session_list` / `session_history` 的 REST 端点（F1 依赖）
+
+## 10. 版本记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1.0 | 2026-12-07 | 冻结首版：帧格式、15 个下行 type、6 个上行指令、重放与审批状态机 |
+| v1.1 | 2026-12-13 | 新增下行 `todo_update`（阶段 4 待办面板）；其余不变，旧客户端忽略未知 type 即可 |
 
 ## 附录：Java 侧对照（非规范，仅供实现参考）
 

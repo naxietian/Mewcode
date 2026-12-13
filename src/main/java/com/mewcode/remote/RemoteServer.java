@@ -123,6 +123,7 @@ public class RemoteServer {
     private SubAgentTaskManager subAgentTaskManager;
     private TeamManager teamManager;
     private AskUserTool askUserTool;
+    private final com.mewcode.todo.TodoStore todoStore = new com.mewcode.todo.TodoStore();
     private HookEngine hookEngine;
 
     private String instructionsContent = "";
@@ -401,6 +402,11 @@ public class RemoteServer {
         // AskUser 工具：Remote 模式通过事件队列桥接到 WebSocket
         askUserTool = new AskUserTool();
         registry.register(askUserTool);
+
+        // 待办工具：变更即推 todo_update（事件循环里再落盘，见 consumeAgentEvents）
+        registry.register(new com.mewcode.tool.impl.TodoWriteTool(todoStore, items -> {
+            if (agentQueue != null) agentQueue.offer(new AgentEvent.TodoUpdateEvent(items));
+        }));
 
         // 子 Agent 工具
         var agentToolRef = new AgentTool(client, registry, protocol, providerCfg);
@@ -1033,6 +1039,13 @@ public class RemoteServer {
                             "toolId", e.toolId() != null ? e.toolId() : ""
                     )));
                 }
+                case AgentEvent.TodoUpdateEvent e -> {
+                    SessionManager.saveTodos(System.getProperty("user.dir"), sessionId,
+                            e.items() != null ? e.items() : List.of());
+                    broadcast(Map.of("type", "todo_update", "data", Map.of(
+                            "items", e.items() != null ? e.items() : List.of()
+                    )));
+                }
                 case AgentEvent.TurnComplete e -> {
                     if (!streamBuf.isEmpty()) {
                         broadcast(Map.of("type", "stream_end", "data",
@@ -1222,6 +1235,7 @@ public class RemoteServer {
         conversation = conv != null ? conv : new ConversationManager();
         if (agent != null) agent.setSessionId(id);
         String workDir = System.getProperty("user.dir");
+        todoStore.replace(SessionManager.loadTodos(workDir, id));
         fileHistory = new FileHistory(workDir, id);
         for (var tool : registry.listTools()) {
             if (tool instanceof com.mewcode.tool.impl.EditFileTool ef) ef.setFileHistory(fileHistory);
@@ -1230,6 +1244,7 @@ public class RemoteServer {
         hub = new SseHub(4096, id);
         publish("commands", buildCommandList());
         publish("connected", Map.of("session", id, "cwd", workDir));
+        publish("todo_update", Map.of("items", todoStore.items()));
     }
 
     // ────────────────────────────────────────────────────────────────────

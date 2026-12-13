@@ -12,8 +12,8 @@
 | 1 | 签名决策纯函数（resolveSigningPlan/signCommand/skippedNotice） | A | ☑ | `desktop/scripts/signing.test.mjs` 5 测试绿（ea1905a8） |
 | 2 | 构建接入签名 + verify-signature.ps1 + signing.md | A | ☑ | 构建成功 + `release/signing-skipped.txt`（78B）；setup.exe 213,700,145B 未签名 exit=2；yml 增加 `afterAllArtifactBuild` 与 `compression: normal` |
 | 3 | TodoStore + TodoWriteTool + 会话落盘 | B | ☑ | `TodoStoreTest` 10 + `TodoWriteToolTest` 5 + `SessionManagerTodosTest` 5 全绿 |
-| 4 | `todo_update` 事件与契约（events.md v1.1） | B | ☐ | `EventMappingTest` |
-| 5 | 执行器发事件 + 服务端注册/持久化/切换装载 | B | ☐ | `StreamingExecutorTest` |
+| 4 | `todo_update` 事件与契约（events.md v1.1） | B | ☑ | `EventMappingTest.todoUpdateMapsItems` + `ContractSnapshotTest` 15 类型全绿；events.md §3.2/§10 |
+| 5 | 执行器发事件 + 服务端注册/持久化/切换装载 | B | ☑ | `TodoWiringTest`（工具→队列→落盘→装载）+ `SessionManagerTodosTest` + `TodoStoreTest` 全绿 |
 | 6 | 前端待办面板（TodoPanel + reduce + Shell aside） | B | ☐ | `TodoPanel.test.tsx`、`reduce.test.ts` |
 | 7 | 终端会话/注册表（可注入工厂）+ pty4j 依赖 | C | ☐ | `TerminalSessionTest` |
 | 8 | `/terminal` WS + 帧协议 + transport.md v1.1 | C | ☐ | `TerminalFramesTest` + 手工冒烟 |

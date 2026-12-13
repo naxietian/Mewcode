@@ -48,4 +48,7 @@ public sealed interface AgentEvent {
     /** 结构化文件变更（阶段 0 新增，契约 type=file_change）。 */
     record FileChangeEvent(String path, String kind, String before, String after, String toolId)
             implements AgentEvent {}
+
+    /** 待办整表更新（阶段 4 新增，契约 type=todo_update，spec-m4 B2）。 */
+    record TodoUpdateEvent(java.util.List<com.mewcode.todo.TodoStore.Item> items) implements AgentEvent {}
 }

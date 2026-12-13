@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mewcode.agent.AgentEvent;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -96,6 +97,8 @@ public final class EventCodec {
                     "before", e.before() != null ? e.before() : "",
                     "after", e.after() != null ? e.after() : "",
                     "toolId", e.toolId() != null ? e.toolId() : ""));
+            case AgentEvent.TodoUpdateEvent e -> new EventPayload("todo_update", Map.of(
+                    "items", e.items() != null ? e.items() : List.of()));
         };
     }
 }

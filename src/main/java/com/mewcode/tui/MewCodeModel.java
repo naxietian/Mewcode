@@ -1617,6 +1617,7 @@ public class MewCodeModel implements Model {
                 case AgentEvent.ThinkingComplete e -> {}
                 case AgentEvent.ToolOutputChunkEvent e -> {}
                 case AgentEvent.FileChangeEvent e -> {}
+                case AgentEvent.TodoUpdateEvent e -> {}
                 case AgentEvent.ToolUseEvent e -> {
                     boolean found = false;
                     for (int i = 0; i < toolBlocks.size(); i++) {

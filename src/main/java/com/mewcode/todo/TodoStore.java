@@ -37,6 +37,13 @@ public final class TodoStore {
         return List.copyOf(items);
     }
 
+    /** 直接用已校验的条目覆盖（从会话落盘恢复时用；不再做整表校验）。 */
+    public synchronized void replace(List<Item> restored) {
+        items.clear();
+        if (restored != null) items.addAll(restored);
+        for (Item item : items) bumpNextId(item.id());
+    }
+
     public synchronized void clear() {
         items.clear();
         nextId = 1;

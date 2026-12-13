@@ -353,6 +353,10 @@ public class PrintMode {
                     // print 模式不输出文件变更事件
                 }
 
+                case AgentEvent.TodoUpdateEvent e -> {
+                    // print 模式不输出待办更新（面板专属事件）
+                }
+
                 case AgentEvent.UsageEvent e -> {
                     totalInputTokens = e.inputTokens();
                     totalOutputTokens = e.outputTokens();
