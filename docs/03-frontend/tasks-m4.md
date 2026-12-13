@@ -20,10 +20,10 @@
 | 9 | 前端终端面板（xterm、字节级、会话跟随） | C | ☑ | `TerminalPanel.test.tsx` 4 + `base64.test.ts` 3 绿；前端 110 测试全绿 |
 | 10 | 打包/运行时/进程回收验证 | C | ☑ | jar 85MB + `smoke-terminal.ps1` 真机 PASS（open/echo/reopen 缓冲/tree-kill 无残留 shell）；jlink 运行时不涉及新模块，打包冒烟并入 E 段 accept-m4 |
 | 11 | 会话事件总线注册表 + `/events?session=` | D | ☑ | `SessionHubsTest` 5 绿（隔离/补发/淘汰）+ `/sessions/{id}/messages` 按目标会话读缓冲；后端 404 测试全绿 |
-| 12 | 桌面壳观察窗（URL/级联/IPC/生命周期） | D | ☐ | `observe.test.ts`、`ipc.test.ts` |
-| 13 | 前端观察模式（只读、指定会话 SSE、右键开窗） | D | ☐ | `observe.test.ts`、`Shell.test.tsx` |
-| 14 | 观察窗联调（双路 SSE、只读证据） | D | ☐ | 手工证据 |
-| 15 | `accept-m4.ps1` + `checklist-m4.md` + 进度关账 | E | ☐ | 6/6 PASS |
+| 12 | 桌面壳观察窗（URL/级联/IPC/生命周期） | D | ☑ | `desktop/test/observe.test.ts` + `ipc.test.ts` + `preload.test.ts` 绿（55 测试） |
+| 13 | 前端观察模式（只读、指定会话 SSE、右键开窗） | D | ☑ | `frontend/src/lib/observe.test.ts` + Shell 只读/右键测试；121 前端测试绿 |
+| 14 | 观察窗联调（双路 SSE、只读证据） | D | ☑ | 浏览器 `?observe=1` 只读证据（截图）+ curl：`/events?session=已知` 返回 `connected` 且 sessionId 一致、未知 404 |
+| 15 | `accept-m4.ps1` + `checklist-m4.md` + 进度关账 | E | ☑ | `accept-m4.ps1` **6/6 PASS**（jar 85MB / 后端绿 / 前端 121+tsc / 桌面 50 / SSE 三路 / 安装包 208MB+跳过标记） |
 
 ## 验收映射
 
@@ -41,5 +41,5 @@
 - （2026-12-13）B1：工具名按内建风格用 `TodoWrite`（计划草案写 `TodoWrite`，spec 未约束）；校验规则严格按 spec B1（content/三态/可选 priority），不引入草案里的"至少 3 项、最多 1 个进行中"硬限制；`TodoStore.Item` 带 `id` 与 `priority`。
 - （2026-12-13）A1：测试文件用 `signing.test.mjs`（ESM + createRequire 加载 CJS 实现），计划里写的 `.test.js` 在无 `"type":"module"` 的 package.json 下无法用 `import`；实现仍为 CJS 供 electron-builder `require()`。
 - （2026-12-13）C1：pty4j 用 **0.14.0**（计划写 0.12.7）；0.12.7 传递依赖 `org.jetbrains.pty4j:purejavacomm:0.0.11.1` 不在 Maven Central（解析 FAILED），0.14.0 只依赖 kotlin-stdlib + jna，可正常解析。真机 ConPTY 冒烟已通过（`TerminalSmokeTest`）。
-
-
+- （2026-12-13）D1–D3：函数/键名按既有风格命名为 `observeUrl`/`cascadeBounds`/`createObserveWindow`、`parseObserve`/`openObserve`、IPC `observe:open`、徽章 `readonly-badge`（计划草案写 `observerUrl`/`nextWindowBounds`/`readObserverParams`/`openObserver`/`readonly-banner`）；行为与 spec 一致。另外：只读模式隐藏"＋ 新会话"和终端按钮（比计划更严，防止只读窗触发写操作）。
+- （2026-12-13）E1：打包在本机两次失败均非代码问题：① `app-builder` 受限网络重新下载 Electron 卡住 → `electron-builder.yml` 增 `electronDist: node_modules/electron/dist` 离线复用；② NSIS `!tempfile: Unable to create temporary file` → `accept-m4.ps1` 同时设 `TEMP` 与 `TMP`。修复后 6/6 PASS；`signing.md` 已记录。

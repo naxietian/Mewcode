@@ -65,4 +65,8 @@
 ## 4. 执行记录（待填）
 | 日期 | 执行人 | 结果 | 备注 |
 |---|---|---|---|
-| 2026-12-13 | lead | 待跑 | accept-m4.ps1 6/6 |
+| 2026-12-13 | lead | **6/6 PASS** | `accept-m4.ps1`（无证书路径）：jar 85MB / 后端测试绿 / 前端 121 绿 + tsc 0 错 / 桌面 50 绿 / SSE 主路+观察路+404 OK / 安装包 208MB + `signing-skipped.txt` |
+| 2026-12-13 | lead | 观察窗证据 | 浏览器 `?observe=1&session=…`：显示历史、右上"只读观察"、无"＋ 新会话"/终端按钮、底部"只读观察：不能发送消息、审批或回答提问" |
+
+> 打包说明：本机首次失败于 `app-builder` 重新下载 Electron（卡 20+ 分钟）与 NSIS `!tempfile` 失败；
+> 已改为 `electronDist: node_modules/electron/dist` 离线复用 + `TEMP`/`TMP` 同时指向可写目录，详见 `signing.md`。

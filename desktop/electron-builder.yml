@@ -4,6 +4,10 @@ appId: com.mewcode.desktop
 productName: mewcode
 copyright: mewcode
 
+# 离线打包：直接用 node_modules 里已装好的 Electron 二进制，避免 app-builder
+# 在受限网络下重新下载 electron zip（本机曾卡在下载 20+ 分钟）。
+electronDist: node_modules/electron/dist
+
 directories:
   output: release
   buildResources: build

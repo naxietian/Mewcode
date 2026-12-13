@@ -57,3 +57,12 @@ cd desktop; npm run dist
 ```
 
 `accept-m4.ps1` 已内置这几行。
+
+## 离线打包（2026-12-13 追加）
+
+受限网络下 `app-builder` 会重新下载 Electron zip（本机曾卡住 20+ 分钟）。`electron-builder.yml`
+已设 `electronDist: node_modules/electron/dist`，直接复用 `desktop/node_modules/electron` 里
+已安装的 Electron 38.8.6 二进制（含 `version`），无需联网。
+
+注意：NSIS 的 `!tempfile` 走 `GetTempPath`，**只设 `TEMP` 不设 `TMP` 会在打包阶段报
+`Unable to create temporary file`**——两个变量都要指向同一可写目录。

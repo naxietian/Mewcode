@@ -10,6 +10,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $failed = 0
 $env:TEMP = Join-Path $root '.cache\tmp'
+$env:TMP = $env:TEMP   # NSIS/makensis 的 GetTempPath 先看 TMP；只设 TEMP 时 !tempfile 会失败
 $env:ELECTRON_CACHE = Join-Path $root '.cache\electron'
 $env:ELECTRON_BUILDER_CACHE = Join-Path $root '.cache\eb'
 New-Item -ItemType Directory -Force -Path $env:TEMP, $env:ELECTRON_CACHE, $env:ELECTRON_BUILDER_CACHE | Out-Null
@@ -102,11 +103,11 @@ Step "6/6 打包（Signature=$Signature）" {
     npm run dist 2>&1 | Select-Object -Last 6
     if ($LASTEXITCODE -ne 0) { throw "dist exit $LASTEXITCODE" }
   } finally { Pop-Location }
-  $setup = Get-ChildItem release -Filter '*.exe' | Where-Object { $_.Name -notmatch 'blockmap' } | Select-Object -First 1
+  $setup = Get-ChildItem 'desktop\release' -Filter '*.exe' | Where-Object { $_.Name -notmatch 'blockmap' } | Select-Object -First 1
   if (-not $setup -or $setup.Length -lt 100MB) { throw "安装包缺失或过小: $($setup.FullName)" }
   Write-Host "setup = $($setup.FullName) ($([math]::Round($setup.Length/1MB))MB)"
   if ($Signature -eq 'skipped') {
-    $skip = Get-ChildItem release -Filter 'signing-skipped.txt' -Recurse | Select-Object -First 1
+    $skip = Get-ChildItem 'desktop\release' -Filter 'signing-skipped.txt' -Recurse | Select-Object -First 1
     if (-not $skip) { throw '缺少 signing-skipped.txt' }
     Write-Host '签名跳过标记 OK'
   } else {
