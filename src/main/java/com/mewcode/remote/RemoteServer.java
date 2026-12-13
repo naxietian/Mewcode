@@ -57,6 +57,7 @@ import com.mewcode.remote.protocol.JavalinSseSink;
 import com.mewcode.remote.protocol.OriginPolicy;
 import com.mewcode.remote.protocol.ServletSseSink;
 import com.mewcode.remote.protocol.ServerToken;
+import com.mewcode.remote.protocol.SessionHubs;
 import com.mewcode.remote.protocol.SseHub;
 
 import java.nio.file.Files;
@@ -92,7 +93,9 @@ public class RemoteServer {
     private final String addr;
 
     // ── 下行事件（SSE）与审批归属 ──────────────────────────────────────
-    private SseHub hub = new SseHub(4096, "pending");
+    /** 每会话一个事件总线：活动会话唯一接收 publish，观察窗挂到指定会话。 */
+    private final SessionHubs hubs = new SessionHubs(32, 4096);
+    private SseHub hub = hubs.forSession("pending");
     private final ApprovalRegistry approvals = new ApprovalRegistry();
     /**
      * 切走的会话保留一份事件缓冲：切回来时原样重放，工具卡/追问卡/审批卡都还在。
@@ -169,7 +172,7 @@ public class RemoteServer {
         int port = parsePort(addr);
 
         // 下行只走 SSE；WebSocket 只保留上行指令（见 docs/02-protocol/transport.md §3）
-        hub = new SseHub(4096, sessionId);
+        hub = hubs.forSession(sessionId);
 
         // 启动不自动新建会话：工作目录里有历史就打开最近一个；一个都没有才用 initAgent 建的
         // 空会话（它在第一条消息落盘前不会出现在列表里）。新建只能由 POST /sessions 触发。
@@ -235,6 +238,17 @@ public class RemoteServer {
                 })
                 .get("/healthz", ctx -> ctx.json(Map.of("ok", true)))
                 .get("/events", ctx -> {
+                    // 观察窗挂到指定会话总线：?session=<id>；不传就是当前活动会话。
+                    String requested = ctx.queryParam("session");
+                    SseHub target = hub;
+                    if (requested != null && !requested.isBlank() && !requested.equals(sessionId)) {
+                        if (!SessionManager.listSessions(System.getProperty("user.dir")).stream()
+                                .anyMatch(s -> s.id().equals(requested))) {
+                            ctx.status(404).result("unknown_session");
+                            return;
+                        }
+                        target = hubs.forSession(requested);
+                    }
                     // 路由线程守住连接：Javalin 在路由返回时会结束请求，异步上下文也活不下来；
                     // 本机只有 1–2 个客户端，占一个工作线程换"连接不关"是划算的。
                     var resp = ctx.res();
@@ -246,12 +260,12 @@ public class RemoteServer {
                     resp.flushBuffer();
 
                     var sink = new ServletSseSink(null, resp.getOutputStream());
-                    hub.attach(sink, ctx.header("Last-Event-ID"));
-                    publish("connected", Map.of(
-                            "session", sessionId,
+                    target.attach(sink, ctx.header("Last-Event-ID"));
+                    target.publish("connected", Map.of(
+                            "session", target.sessionId(),
                             "cwd", System.getProperty("user.dir")
                     ));
-                    log("SSE 连接建立 session=%s lastEventId=%s", sessionId, ctx.header("Last-Event-ID"));
+                    log("SSE 连接建立 session=%s lastEventId=%s", target.sessionId(), ctx.header("Last-Event-ID"));
 
                     // 15 秒一次心跳；写失败即视为客户端断开
                     try {
@@ -300,16 +314,21 @@ public class RemoteServer {
                 })
                 // 刷新/重开页面时恢复可见历史：返回本进程环形缓冲内的全部帧（含 seq）
                 .get("/sessions/{id}/messages", ctx -> {
-                    if (!sessionId.equals(ctx.pathParam("id"))) {
+                    String targetId = ctx.pathParam("id");
+                    boolean known = sessionId.equals(targetId)
+                            || SessionManager.listSessions(System.getProperty("user.dir")).stream()
+                                    .anyMatch(s -> s.id().equals(targetId));
+                    if (!known) {
                         ctx.status(404).json(Map.of("error", "unknown_session"));
                         return;
                     }
-                    List<Map<String, Object>> frames = hub.buffered().stream()
+                    SseHub targetHub = hubs.forSession(targetId);
+                    List<Map<String, Object>> frames = targetHub.buffered().stream()
                             .map(EventCodec::frame)
                             .toList();
                     ctx.json(Map.of(
-                            "sessionId", sessionId,
-                            "seq", hub.latestSeq(),
+                            "sessionId", targetId,
+                            "seq", targetHub.latestSeq(),
                             "events", frames,
                             // 刷新后旧审批卡/追问卡要显示"已处理"，否则按钮会重新出现
                             "settledPermissions", approvals.settledPermissionVerdicts(),
@@ -1255,6 +1274,8 @@ public class RemoteServer {
         }
 
         resetSession(targetId, SessionManager.rebuildConversation(messages));
+        // 切到目标会话自己的总线：观察窗/重连的 Last-Event-ID 只在这条总线内解释
+        hub = hubs.forSession(targetId);
 
         List<EventEnvelope> cached = sessionBuffers.get(targetId);
         if (cached != null && !cached.isEmpty()) {
@@ -1314,7 +1335,7 @@ public class RemoteServer {
             if (tool instanceof com.mewcode.tool.impl.EditFileTool ef) ef.setFileHistory(fileHistory);
             if (tool instanceof com.mewcode.tool.impl.WriteFileTool wf) wf.setFileHistory(fileHistory);
         }
-        hub = new SseHub(4096, id);
+        hub = hubs.forSession(id);
         publish("commands", buildCommandList());
         publish("connected", Map.of("session", id, "cwd", workDir));
         publish("todo_update", Map.of("items", todoStore.items()));
