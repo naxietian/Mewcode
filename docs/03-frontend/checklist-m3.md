@@ -144,16 +144,18 @@ pwsh -NoProfile -File scripts/accept-m2.ps1 -Release release29
 
 | 项 | 结果（✅/❌） | 备注（❌ 写看到什么） |
 |---|---|---|
-| 0 自动验收 |  | PASS x/4 |
-| AC-M3-1 重启不丢 |  |  |
-| AC-M3-2 流式输出 |  |  |
-| AC-M3-3 超时中断 |  |  |
-| AC-M3-4 启动器降级 |  | 4.1/4.2/4.3 分别： |
-| AC-M3-5 导出 |  |  |
-| AC-M3-6 回归 |  |  |
+| 0 自动验收 | ✅ | `accept-m3 -Release release29` PASS 4/4；`accept-m1` 7/7；`accept-m2` PASS |
+| AC-M3-1 重启不丢 | ✅ | release29；两轮对话完全退出重开，侧栏有该会话，内容在、未串流 |
+| AC-M3-2 流式输出 | ✅ | release29；`for i in $(seq 1 10)` 逐行出现，非 10 秒后一次性蹦出 |
+| AC-M3-3 超时中断 | ✅ | release29；`sleep 300` + timeout 3 → 3–5 秒失败并显示 `timed out after 3s` |
+| AC-M3-4 启动器降级 | ✅ | release29；4.1 正常双击直起、4.2 `MEWCODE_FORCE_SANDBOX_FAIL=1` 仍起窗（`--no-sandbox`）、4.3 无残留进程 |
+| AC-M3-5 导出 | ✅ | release29；保存对话框默认文档目录，顶部显示完整路径，提示 3 秒自动消失；md 中文不乱码、含工具段与审批结论 |
+| AC-M3-6 回归 | ✅ | `accept-m1` 7/7 + `accept-m2 -Release release29` PASS；打包版冷启动、单实例、退出无残留均正常 |
+
+**结论（2026-12-13 用户独立复验，release29）**：AC-M3-1…6 全部通过，阶段 3 验收闭环；无阻塞项。
+
 
 **卡住时抓三样**：截图/录屏、`%LOCALAPPDATA%\mewcode-desktop\logs\backend.log` 末 30 行、`main.log` 末 30 行（userData 被重定向时在程序目录旁，见 `checklist-m2-复验步骤.md` 的说明）。
-
 
 
 
