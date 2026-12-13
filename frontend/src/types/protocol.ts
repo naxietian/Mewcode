@@ -28,7 +28,16 @@ export type EventType =
   | 'replay_assistant'
   | 'command_error'
   | 'resync_required'
+  | 'todo_update'
   | 'pong';
+
+/** 待办条目（events.md v1.1 `todo_update.items[]`）。 */
+export interface TodoItem {
+  id: string;
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+  priority?: number | null;
+}
 
 export interface Envelope<T = Record<string, unknown>> {
   type: EventType;

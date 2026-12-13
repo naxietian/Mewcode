@@ -14,7 +14,7 @@
 | 3 | TodoStore + TodoWriteTool + 会话落盘 | B | ☑ | `TodoStoreTest` 10 + `TodoWriteToolTest` 5 + `SessionManagerTodosTest` 5 全绿 |
 | 4 | `todo_update` 事件与契约（events.md v1.1） | B | ☑ | `EventMappingTest.todoUpdateMapsItems` + `ContractSnapshotTest` 15 类型全绿；events.md §3.2/§10 |
 | 5 | 执行器发事件 + 服务端注册/持久化/切换装载 | B | ☑ | `TodoWiringTest`（工具→队列→落盘→装载）+ `SessionManagerTodosTest` + `TodoStoreTest` 全绿 |
-| 6 | 前端待办面板（TodoPanel + reduce + Shell aside） | B | ☐ | `TodoPanel.test.tsx`、`reduce.test.ts` |
+| 6 | 前端待办面板（TodoPanel + reduce + Shell aside） | B | ☑ | `TodoPanel.test.tsx` 3 + `reduce.test.ts` reduceTodos 4，前端 103 测试全绿 |
 | 7 | 终端会话/注册表（可注入工厂）+ pty4j 依赖 | C | ☐ | `TerminalSessionTest` |
 | 8 | `/terminal` WS + 帧协议 + transport.md v1.1 | C | ☐ | `TerminalFramesTest` + 手工冒烟 |
 | 9 | 前端终端面板（xterm、字节级、会话跟随） | C | ☐ | `TerminalPanel.test.tsx`、`base64.test.ts` |

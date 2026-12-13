@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyStream, reduceEvent, type Block } from './reduce';
+import { emptyStream, reduceEvent, reduceTodos, type Block } from './reduce';
 import type { Envelope, EventType } from '../types/protocol';
 
 function ev(type: EventType, data: Record<string, unknown>, seq = 1): Envelope {
@@ -96,5 +96,45 @@ describe('reduceEvent（事件 → 时间线块）', () => {
   it('未知/控制类事件不产生块', () => {
     const s = reduceEvent(b([]), ev('pong', {}));
     expect(s.blocks).toEqual([]);
+  });
+});
+
+describe('reduceTodos（整表替换）', () => {
+  const old = [{ id: 't1', content: '旧', status: 'pending' as const }];
+
+  it('todo_update 整体替换，不做增量合并', () => {
+    const next = reduceTodos(
+      old,
+      ev('todo_update', {
+        items: [
+          { id: 't2', content: '新一', status: 'in_progress' },
+          { id: 't3', content: '新二', status: 'completed' },
+        ],
+      }),
+    );
+    expect(next).toHaveLength(2);
+    expect(next[0]).toMatchObject({ id: 't2', status: 'in_progress' });
+    expect(next.some((x) => x.id === 't1')).toBe(false);
+  });
+
+  it('空 items 等于清空', () => {
+    expect(reduceTodos(old, ev('todo_update', { items: [] }))).toEqual([]);
+  });
+
+  it('状态非法的条目被丢弃，但保留其余', () => {
+    const next = reduceTodos(
+      old,
+      ev('todo_update', {
+        items: [
+          { id: 'ok', content: '合法', status: 'pending' },
+          { id: 'bad', content: '非法', status: 'done' },
+        ],
+      }),
+    );
+    expect(next.map((x) => x.id)).toEqual(['ok']);
+  });
+
+  it('非 todo_update 事件原样返回', () => {
+    expect(reduceTodos(old, ev('stream_text', { text: 'x' }))).toBe(old);
   });
 });

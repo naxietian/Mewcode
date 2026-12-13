@@ -25,6 +25,7 @@ export function Shell(props: {
   link: LinkState;
   children: ReactNode;
   footer?: ReactNode;
+  aside?: ReactNode;
   onNewSession?: () => void;
   onExport?: () => void;
 }) {
@@ -33,7 +34,12 @@ export function Shell(props: {
   const setCurrent = useSessionStore((s) => s.setCurrent);
 
   return (
-    <AppShell header={{ height: 48 }} navbar={{ width: 240, breakpoint: 'sm' }} padding="sm">
+    <AppShell
+      header={{ height: 48 }}
+      navbar={{ width: 240, breakpoint: 'sm' }}
+      aside={props.aside ? { width: 280, breakpoint: 'md' } : undefined}
+      padding="sm"
+    >
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
           <Text fw={700}>mewcode</Text>
@@ -94,6 +100,12 @@ export function Shell(props: {
           {props.footer}
         </Box>
       </AppShell.Main>
+
+      {props.aside && (
+        <AppShell.Aside p="xs">
+          {props.aside}
+        </AppShell.Aside>
+      )}
     </AppShell>
   );
 }

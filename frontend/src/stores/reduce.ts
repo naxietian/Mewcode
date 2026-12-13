@@ -7,7 +7,7 @@
  * - permission_request / ask_user 各成一张卡，答完由会话层移出 pending
  * - clear 清空；控制类事件（connected/turn_complete/usage…）不产生块
  */
-import type { Envelope, FileChangePayload, Question } from '../types/protocol';
+import type { Envelope, FileChangePayload, Question, TodoItem } from '../types/protocol';
 
 export type BlockKind =
   | 'user'
@@ -46,6 +46,32 @@ export interface StreamState {
 
 export function emptyStream(blocks: Block[] = []): StreamState {
   return { blocks, nextId: blocks.length + 1 };
+}
+
+const TODO_STATUSES = new Set(['pending', 'in_progress', 'completed']);
+
+/**
+ * 待办事件 → 整表替换（spec B1：一次调用即整表替换，不做增量合并）。
+ * 非 todo_update 事件原样返回；脏数据丢弃对应条目而不是整个面板报错。
+ */
+export function reduceTodos(current: TodoItem[], env: Envelope): TodoItem[] {
+  if (env.type !== 'todo_update') return current;
+  const raw = (env.data as { items?: unknown }).items;
+  if (!Array.isArray(raw)) return [];
+  const items: TodoItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const status = String(item.status ?? '');
+    if (!TODO_STATUSES.has(status)) continue;
+    items.push({
+      id: String(item.id ?? ''),
+      content: String(item.content ?? ''),
+      status: status as TodoItem['status'],
+      priority: typeof item.priority === 'number' ? item.priority : null,
+    });
+  }
+  return items;
 }
 
 function push(state: StreamState, block: Omit<Block, 'id'>): StreamState {

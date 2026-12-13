@@ -42,6 +42,7 @@ export function Composer(props: {
       )}
       <Group gap="xs" align="flex-end" wrap="nowrap">
         <Textarea
+          data-testid="composer-input"
           style={{ flex: 1 }}
           autosize
           minRows={1}

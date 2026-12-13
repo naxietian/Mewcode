@@ -1,15 +1,17 @@
 import { create } from 'zustand';
-import type { SessionInfo } from '../types/protocol';
+import type { SessionInfo, TodoItem } from '../types/protocol';
 
 export interface SessionState {
   token: string;
   sessions: SessionInfo[];
   currentId: string | null;
   healthy: boolean;
+  todos: TodoItem[];
   setToken: (token: string) => void;
   setSessions: (sessions: SessionInfo[]) => void;
   setCurrent: (id: string | null) => void;
   setHealthy: (healthy: boolean) => void;
+  setTodos: (todos: TodoItem[]) => void;
 }
 
 export const useSessionStore = create<SessionState>((set) => ({
@@ -17,6 +19,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   sessions: [],
   currentId: null,
   healthy: false,
+  todos: [],
   setToken: (token) => set({ token }),
   setSessions: (sessions) =>
     set((s) => ({
@@ -25,4 +28,5 @@ export const useSessionStore = create<SessionState>((set) => ({
     })),
   setCurrent: (currentId) => set({ currentId }),
   setHealthy: (healthy) => set({ healthy }),
+  setTodos: (todos) => set({ todos }),
 }));

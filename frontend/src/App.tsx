@@ -6,6 +6,7 @@ import { Composer } from './components/Composer';
 import { Banner } from './components/Banner';
 import { StatusBar } from './components/StatusBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { TodoPanel } from './components/TodoPanel';
 import { Connection } from './lib/connection';
 import { createApi, ApiError } from './lib/api';
 import { readToken, stripToken } from './lib/token';
@@ -15,10 +16,11 @@ import { downloadMarkdown, exportFilename } from './export/download';
 import { flashBanner } from './lib/flash';
 import { useSessionStore } from './stores/session';
 import { useStreamStore } from './stores/stream';
+import { reduceTodos } from './stores/reduce';
 import { useUiStore } from './stores/ui';
 import { resolveColorScheme, theme } from './theme';
 import type { Answer } from './components/QuestionCard';
-import type { CommandsPayload } from './types/protocol';
+import type { CommandsPayload, Envelope } from './types/protocol';
 
 // 桌面壳用 nativeTheme 控制 prefers-color-scheme；浏览器可用 ?theme=light|dark 强制（压过 localStorage）。
 const requestedScheme = resolveColorScheme(new URLSearchParams(window.location.search).get('theme'));
@@ -26,6 +28,19 @@ const schemeProps =
   requestedScheme === 'auto'
     ? ({ defaultColorScheme: 'auto' } as const)
     : ({ forceColorScheme: requestedScheme } as const);
+
+/**
+ * 事件入口：待办走会话 store（整表替换），其余交给时间线 reducer。
+ * 放在模块级，避免 effect 依赖一个每次渲染都新建的闭包。
+ */
+function ingestEvent(env: Envelope): void {
+  if (env.type === 'todo_update') {
+    const store = useSessionStore.getState();
+    store.setTodos(reduceTodos(store.todos, env));
+    return;
+  }
+  useStreamStore.getState().apply(env);
+}
 
 export default function App() {
   const [seed] = useState(() => Number(new URLSearchParams(window.location.search).get('seed') ?? 0));
@@ -43,7 +58,7 @@ export default function App() {
   const setSessions = useSessionStore((s) => s.setSessions);
   const setCurrent = useSessionStore((s) => s.setCurrent);
   const blocks = useStreamStore((s) => s.blocks);
-  const apply = useStreamStore((s) => s.apply);
+
   const pushLocal = useStreamStore((s) => s.pushLocal);
   const commands = useUiStore((s) => s.commands);
   const setCommands = useUiStore((s) => s.setCommands);
@@ -124,7 +139,7 @@ export default function App() {
           setPhase('idle');
           void refreshSessions();
         }
-        apply(env);
+        ingestEvent(env);
       },
       onStatus: (s) => {
         if (s === 'unauthorized') {
@@ -146,10 +161,11 @@ export default function App() {
           serverSessionRef.current = switched.sessionId;
         }
         useStreamStore.getState().reset();
+        useSessionStore.getState().setTodos([]);
         setUsage(null);
         const history = await api.history(currentId);
         if (cancelled) return;
-        history.events.forEach((env) => apply(env));
+        history.events.forEach((env) => ingestEvent(env));
         // 刷新/切会话后保留最近一次用量（否则状态栏回到"用量 —"）
         for (let i = history.events.length - 1; i >= 0; i--) {
           const env = history.events[i]!;
@@ -193,6 +209,7 @@ export default function App() {
         setLastError(e instanceof Error ? e.message : String(e));
         // 会话同步失败也不能把实时流丢掉：仍然接 SSE，至少后续事件能上屏
         useStreamStore.getState().reset();
+        useSessionStore.getState().setTodos([]);
         conn.start(undefined);
       }
     })();
@@ -364,6 +381,14 @@ export default function App() {
           link={link}
           onNewSession={() => void handleNewSession()}
           onExport={handleExport}
+          aside={
+            <TodoPanel
+              onRequestUpdate={() => {
+                // spec B4：不在这里直接改状态，只把焦点带回输入框
+                document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
+              }}
+            />
+          }
           footer={
             <>
               <StatusBar sessionId={currentId} blocks={blocks.length} usage={usage} />
@@ -386,6 +411,3 @@ export default function App() {
     </MantineProvider>
   );
 }
-
-
-
