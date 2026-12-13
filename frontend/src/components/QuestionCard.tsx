@@ -17,6 +17,8 @@ export function QuestionCard(props: {
   questions: Question[];
   settled?: boolean;
   onAnswer: (id: string, answers: Answer[]) => void;
+  /** 观察窗：可看不可答。 */
+  readOnly?: boolean;
 }) {
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const set = (i: number, v: string) => setAnswers((a) => ({ ...a, [i]: v }));
@@ -33,7 +35,7 @@ export function QuestionCard(props: {
               <Radio.Group value={answers[i] ?? null} onChange={(v) => set(i, v)}>
                 <Group gap="md">
                   {q.options.map((opt) => (
-                    <Radio key={opt} value={opt} label={opt} disabled={props.settled} />
+                    <Radio key={opt} value={opt} label={opt} disabled={props.settled || props.readOnly === true} />
                   ))}
                 </Group>
               </Radio.Group>
@@ -41,7 +43,7 @@ export function QuestionCard(props: {
               <TextInput
                 placeholder="输入回答…"
                 value={answers[i] ?? ''}
-                disabled={props.settled}
+                disabled={props.settled || props.readOnly === true}
                 onChange={(e) => set(i, e.currentTarget.value)}
               />
             )}
@@ -50,7 +52,7 @@ export function QuestionCard(props: {
         <Group>
           <Button
             size="xs"
-            disabled={props.settled}
+            disabled={props.settled || props.readOnly === true}
             onClick={() => props.onAnswer(props.id, props.questions.map((q, i) => ({ question: q.question, answer: answers[i] ?? '' })))}
           >
             提交
@@ -58,6 +60,11 @@ export function QuestionCard(props: {
           {props.settled && (
             <Text size="xs" style={{ color: 'light-dark(var(--mantine-color-teal-8), var(--mantine-color-teal-4))' }}>
               已提交
+            </Text>
+          )}
+          {props.readOnly === true && (
+            <Text size="xs" c="dimmed">
+              观察窗只读
             </Text>
           )}
         </Group>

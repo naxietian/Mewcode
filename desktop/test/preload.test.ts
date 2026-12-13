@@ -17,6 +17,7 @@ describe('preload 暴露面', () => {
     expect(Object.keys(api).sort()).toEqual([
       'backendUrl',
       'openLogs',
+      'openObserve',
       'recentProjects',
       'saveFile',
       'selectProject',
@@ -32,6 +33,7 @@ describe('preload 暴露面', () => {
     await api.recentProjects();
     await api.openLogs();
     await api.backendUrl();
+    await api.openObserve('s_1');
     await api.saveFile('a.md', '# hi');
     expect(invoke.mock.calls).toEqual([
       ['project:select'],
@@ -39,6 +41,7 @@ describe('preload 暴露面', () => {
       ['project:recent'],
       ['logs:open'],
       ['backend:url'],
+      ['observe:open', 's_1'],
       ['export:save', 'a.md', '# hi'],
     ]);
   });

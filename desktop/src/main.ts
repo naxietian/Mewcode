@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { backendUrl, buildSpawnPlan, newToken, pickPort, stopBackend, waitHealthy } from './backend';
 import { DEFAULT_CONFIG, type DesktopConfig, mergeConfig, normalizeRecent } from './config';
 import { createWindow } from './window';
+import { createObserveWindow, observeUrl } from './observe';
 import { buildMenu } from './menu';
 import { createTray } from './tray';
 import { registerIpc } from './ipc';
@@ -51,6 +52,8 @@ const trace = (m: string): void => {
 trace(`boot argv=${process.argv.slice(1).join(' ')}`);
 let config: DesktopConfig = { ...DEFAULT_CONFIG };
 let mainWindow: BrowserWindow | null = null;
+/** 观察窗：只读、临时级联、不持久化几何；主窗退出时一并销毁。 */
+const observeWindows = new Set<BrowserWindow>();
 let tray: Electron.Tray | null = null;
 const BUILD_STAMP = '2026-12-10 17:05 exeico+aumid';
 
@@ -236,6 +239,32 @@ function showMainWindow(): void {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+/**
+ * 打开只读观察窗：挂到指定会话（后端 `GET /events?session=`），不抢主窗焦点语义。
+ * 返回窗口 URL 供前端日志/回退使用；后端未就绪时返回 null。
+ */
+function openObserveWindow(sessionId: string): { url: string } | null {
+  if (!backend.url || !backend.token) return null;
+  const win = liveWindow();
+  const bounds = win ? win.getBounds() : { x: 80, y: 80, width: 1280, height: 800 };
+  const url = observeUrl({ baseUrl: backend.url, token: backend.token, sessionId });
+  const observe = createObserveWindow(
+    { baseUrl: backend.url, token: backend.token, sessionId },
+    bounds,
+    {
+      preloadPath: join(__dirname, 'preload.js'),
+      onExternal: (target) => void shell.openExternal(target),
+    },
+  );
+  observeWindows.add(observe);
+  observe.on('closed', () => {
+    observeWindows.delete(observe);
+    logLine('main', `observe window closed session=${sessionId}`);
+  });
+  logLine('main', `observe window opened session=${sessionId}`);
+  return { url };
 }
 
 /** 打开日志目录；openPath 被安全软件拦截时依次退回 explorer / 复制路径。 */
@@ -588,6 +617,10 @@ export async function restartBackend(): Promise<void> {
 
 async function shutdown(): Promise<void> {
   quitting = true;
+  for (const win of observeWindows) {
+    if (!win.isDestroyed()) win.destroy();
+  }
+  observeWindows.clear();
   try {
     await stopBackend(backend.child ?? {});
   } finally {
@@ -617,6 +650,7 @@ app.whenReady().then(async () => {
       recentProjects: () => config.recentProjects,
       openLogs: () => openLogsFolder(),
       getUrl: () => backend.url,
+      openObserve: openObserveWindow,
       saveFile: saveSessionFile,
     });
     MenuSet();
@@ -722,9 +756,6 @@ app.on('window-all-closed', () => {
   // 关闭主窗口即退出；但首启设置窗关闭时主窗口还没建，不能在这里退出（否则填完 Key 就"没有弹窗"了）。
   if (!quitting && mainWindowReady) void shutdown();
 });
-
-
-
 
 
 

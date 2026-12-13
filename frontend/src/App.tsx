@@ -15,6 +15,7 @@ import { decide, type Decision } from './lib/approval';
 import { sessionToMarkdown } from './export/markdown';
 import { downloadMarkdown, exportFilename } from './export/download';
 import { flashBanner } from './lib/flash';
+import { openObserveWindow, parseObserve } from './lib/observe';
 import { useSessionStore } from './stores/session';
 import { useStreamStore } from './stores/stream';
 import { reduceTodos } from './stores/reduce';
@@ -45,6 +46,8 @@ function ingestEvent(env: Envelope): void {
 
 export default function App() {
   const [seed] = useState(() => Number(new URLSearchParams(window.location.search).get('seed') ?? 0));
+  /** 观察窗（spec AC-B5）：只读、固定目标会话、不开 WS 上行。 */
+  const [observe] = useState(() => parseObserve(window.location.search));
   const [token] = useState(() => {
     const t = readToken(window.location.search);
     if (t) window.history.replaceState(null, '', `${window.location.pathname}${stripToken(window.location.search)}`);
@@ -88,6 +91,11 @@ export default function App() {
         setSessions(list);
         const active = list.find((s) => s.current)?.sessionId ?? null;
         serverSessionRef.current = active;
+        if (observe.enabled && observe.sessionId) {
+          // 观察窗固定在被观察会话，不管服务端当前活跃的是哪个
+          setCurrent(observe.sessionId);
+          return;
+        }
         if (!useSessionStore.getState().currentId) {
           const id = active ?? list[0]?.sessionId ?? null;
           if (id) setCurrent(id);
@@ -125,6 +133,7 @@ export default function App() {
 
     const conn = new Connection({
       token,
+      sessionId: observe.enabled ? (observe.sessionId ?? undefined) : undefined,
       onEvent: (env) => {
         if (env.type === 'commands') {
           const payload = env.data as unknown as CommandsPayload;
@@ -158,7 +167,7 @@ export default function App() {
 
     void (async () => {
       try {
-        if (serverSessionRef.current !== currentId) {
+        if (!observe.enabled && serverSessionRef.current !== currentId) {
           const switched = await api.activateSession(currentId);
           serverSessionRef.current = switched.sessionId;
         }
@@ -201,6 +210,11 @@ export default function App() {
         }
         if (e instanceof ApiError && e.status === 404) {
           // 会话在服务端已不存在（重启过/被清掉）：拉一次列表回到服务端当前会话
+          if (observe.enabled) {
+            setBanner('被观察的会话不存在或已结束');
+            conn.start(undefined);
+            return;
+          }
           const list = await api.listSessions().catch(() => []);
           const active = list.find((s) => s.current)?.sessionId ?? list[0]?.sessionId;
           if (active && active !== currentId) {
@@ -225,6 +239,10 @@ export default function App() {
   }, [token, currentId]);
 
   async function handleSend(text: string) {
+    if (observe.enabled) {
+      setBanner('观察窗只读，不能发送消息');
+      return;
+    }
     if (!token) return;
     // 不做本地回显：服务端会发 replay_user（入缓冲，刷新后也能回放），
     // 本地再 push 一次就会出现"发一次显示两次"。
@@ -260,6 +278,10 @@ export default function App() {
   }
 
   async function handleDecide(id: string, decision: Decision) {
+    if (observe.enabled) {
+      setBanner('观察窗只读，不能审批');
+      return;
+    }
     setDecisions((d) => decide({ decided: d }, id, decision).decided);
     try {
       await api.settleApproval(id, decision);
@@ -271,6 +293,10 @@ export default function App() {
   }
 
   function handleAnswer(id: string, answers: Answer[]) {
+    if (observe.enabled) {
+      setBanner('观察窗只读，不能回答提问');
+      return;
+    }
     // 后端 AskUserTool 要 {问题: 答案} 的 map；发数组会被 Jackson 当 List 而静默丢弃
     const payload = Object.fromEntries(answers.map((a) => [a.question, a.answer]));
     // 后端 WS 帧格式是 {type, data}；漏掉 data 这层，服务端会当空帧静默丢弃
@@ -284,6 +310,7 @@ export default function App() {
 
   /** 停止当前生成：后端打断 streamThread，已生成内容保留。 */
   function handleStop() {
+    if (observe.enabled) return;
     const sent = connRef.current?.sendUp({ type: 'cancel' });
     if (!sent) {
       setLastError('连接已断开，停止指令还没发出');
@@ -376,17 +403,28 @@ export default function App() {
     }
   };
 
+  /** 右键会话 → 打开只读观察窗（桌面壳走 IPC，浏览器退化为新标签页）。 */
+  async function handleObserve(sessionId: string) {
+    try {
+      await openObserveWindow(sessionId, { token, baseUrl: window.location.origin });
+    } catch (e) {
+      setLastError(`打开观察窗失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   return (
     <MantineProvider theme={theme} {...schemeProps}>
       <ErrorBoundary>
         <Shell
           link={link}
+          readOnly={observe.enabled}
+          onObserve={(id) => void handleObserve(id)}
           onNewSession={() => void handleNewSession()}
           onExport={handleExport}
           terminalOpen={terminalOpen}
-          onToggleTerminal={() => setTerminalOpen((open) => !open)}
+          onToggleTerminal={observe.enabled ? undefined : () => setTerminalOpen((open) => !open)}
           terminal={
-            terminalOpen && token && currentId ? (
+            !observe.enabled && terminalOpen && token && currentId ? (
               <TerminalPanel sessionId={currentId} token={token} onClose={() => setTerminalOpen(false)} />
             ) : null
           }
@@ -401,19 +439,31 @@ export default function App() {
           footer={
             <>
               <StatusBar sessionId={currentId} blocks={blocks.length} usage={usage} />
-              <Composer
-                onSend={handleSend}
-                onStop={handleStop}
-                streaming={phase === 'streaming'}
-                commands={commands}
-                disabled={!currentId}
-              />
+              {observe.enabled ? (
+                <Text size="xs" c="dimmed" data-testid="observe-footer">
+                  只读观察：不能发送消息、审批或回答提问
+                </Text>
+              ) : (
+                <Composer
+                  onSend={handleSend}
+                  onStop={handleStop}
+                  streaming={phase === 'streaming'}
+                  commands={commands}
+                  disabled={!currentId}
+                />
+              )}
             </>
           }
         >
           <Banner text={banner} />
           <Box onClick={() => undefined} style={{ height: 'calc(100% - 40px)' }}>
-            <Timeline blocks={blocks} decisions={decisions} onDecide={handleDecide} onAnswer={handleAnswer} />
+            <Timeline
+              blocks={blocks}
+              decisions={decisions}
+              onDecide={handleDecide}
+              onAnswer={handleAnswer}
+              readOnly={observe.enabled}
+            />
           </Box>
         </Shell>
       </ErrorBoundary>

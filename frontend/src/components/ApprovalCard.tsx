@@ -6,8 +6,11 @@ export function ApprovalCard(props: {
   permission: { id: string; toolName: string; description: string };
   decision?: Decision;
   onDecide: (id: string, decision: Decision) => void;
+  /** 观察窗：卡片可看不可点。 */
+  readOnly?: boolean;
 }) {
   const settled = props.decision !== undefined;
+  const locked = settled || props.readOnly === true;
   const settledLabel =
     props.decision === 'allow' ? '已允许' : props.decision === 'deny' ? '已拒绝' : props.decision === 'settled' ? '已处理' : '';
 
@@ -22,15 +25,20 @@ export function ApprovalCard(props: {
         </Text>
       </Group>
       <Group gap="xs">
-        <Button size="xs" color="teal" disabled={settled} onClick={() => props.onDecide(props.permission.id, 'allow')}>
+        <Button size="xs" color="teal" disabled={locked} onClick={() => props.onDecide(props.permission.id, 'allow')}>
           允许
         </Button>
-        <Button size="xs" color="red" variant="light" disabled={settled} onClick={() => props.onDecide(props.permission.id, 'deny')}>
+        <Button size="xs" color="red" variant="light" disabled={locked} onClick={() => props.onDecide(props.permission.id, 'deny')}>
           拒绝
         </Button>
         {settledLabel && (
           <Text size="xs" c={props.decision === 'allow' ? 'teal.4' : props.decision === 'settled' ? 'dimmed' : 'red.4'}>
             {settledLabel}
+          </Text>
+        )}
+        {props.readOnly === true && (
+          <Text size="xs" c="dimmed">
+            观察窗只读
           </Text>
         )}
       </Group>

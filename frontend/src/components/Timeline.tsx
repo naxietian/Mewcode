@@ -12,10 +12,18 @@ export interface TimelineProps {
   decisions?: Record<string, Decision>;
   onDecide?: (id: string, decision: Decision) => void;
   onAnswer?: (id: string, answers: Answer[]) => void;
+  /** 观察窗：审批/提问卡可看不可点。 */
+  readOnly?: boolean;
 }
 
 /** 时间线：块按到达顺序渲染；思考块默认折叠；滚动自动跟随到底部。 */
-export function Timeline({ blocks, decisions = {}, onDecide = () => undefined, onAnswer = () => undefined }: TimelineProps) {
+export function Timeline({
+  blocks,
+  decisions = {},
+  onDecide = () => undefined,
+  onAnswer = () => undefined,
+  readOnly = false,
+}: TimelineProps) {
   const viewport = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,7 +45,7 @@ export function Timeline({ blocks, decisions = {}, onDecide = () => undefined, o
     <ScrollArea h="100%" viewportRef={viewport} type="auto">
       <Stack gap="sm" p="xs">
         {blocks.map((b) => (
-          <BlockView key={b.id} block={b} decisions={decisions} onDecide={onDecide} onAnswer={onAnswer} />
+          <BlockView key={b.id} block={b} decisions={decisions} onDecide={onDecide} onAnswer={onAnswer} readOnly={readOnly} />
         ))}
       </Stack>
     </ScrollArea>
@@ -49,6 +57,7 @@ function BlockView(props: {
   decisions: Record<string, Decision>;
   onDecide: (id: string, decision: Decision) => void;
   onAnswer: (id: string, answers: Answer[]) => void;
+  readOnly: boolean;
 }) {
   const { block } = props;
   switch (block.kind) {
@@ -78,6 +87,7 @@ function BlockView(props: {
           permission={block.permission}
           decision={props.decisions[block.permission.id]}
           onDecide={props.onDecide}
+          readOnly={props.readOnly}
         />
       ) : null;
     case 'question':
@@ -87,6 +97,7 @@ function BlockView(props: {
           questions={block.questions ?? []}
           settled={block.askId ? props.decisions[block.askId] !== undefined : false}
           onAnswer={props.onAnswer}
+          readOnly={props.readOnly}
         />
       );
     case 'error':

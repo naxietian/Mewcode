@@ -9,11 +9,12 @@ function env(seq: number, type: Envelope['type'] = 'stream_text'): Envelope {
 
 interface SseCall {
   lastEventId?: string;
+  url: string;
   push: (e: Envelope) => void;
   end: () => void;
 }
 
-function makeHarness(opts: { onResync?: (id: number | null) => void } = {}) {
+function makeHarness(opts: { onResync?: (id: number | null) => void; sessionId?: string } = {}) {
   const events: Envelope[] = [];
   const statuses: string[] = [];
   const sleeps: number[] = [];
@@ -23,6 +24,7 @@ function makeHarness(opts: { onResync?: (id: number | null) => void } = {}) {
 
   const conn = new Connection({
     token: 'tok',
+    sessionId: opts.sessionId,
     onEvent: (e) => events.push(e),
     onStatus: (s) => statuses.push(s),
     onResync: opts.onResync,
@@ -32,7 +34,7 @@ function makeHarness(opts: { onResync?: (id: number | null) => void } = {}) {
         finish = resolve;
       });
       o.signal?.addEventListener('abort', () => finish(), { once: true });
-      calls.push({ lastEventId: o.lastEventId, push: (e) => o.onMessage({ data: JSON.stringify(e) }), end: () => finish() });
+      calls.push({ lastEventId: o.lastEventId, url: o.url, push: (e) => o.onMessage({ data: JSON.stringify(e) }), end: () => finish() });
       o.onOpen?.();
       return p;
     },
@@ -180,5 +182,19 @@ describe('Connection（SSE 下行 + WS 上行）', () => {
     expect(statuses).toContain('unauthorized');
     expect(attempts).toBe(1);
     conn.stop();
+  });
+
+  it('观察模式把会话 id 带进 /events 查询参数，普通窗口不带', async () => {
+    const observed = makeHarness({ sessionId: 's 1' });
+    observed.conn.start();
+    await flush();
+    expect(observed.calls[0]?.url).toBe('/events?session=s%201');
+    observed.conn.stop();
+
+    const plain = makeHarness();
+    plain.conn.start();
+    await flush();
+    expect(plain.calls[0]?.url).toBe('/events');
+    plain.conn.stop();
   });
 });

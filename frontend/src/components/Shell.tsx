@@ -32,6 +32,9 @@ export function Shell(props: {
   onToggleTerminal?: () => void;
   onNewSession?: () => void;
   onExport?: () => void;
+  /** 观察窗：隐藏会改状态的操作，右键会话可开只读观察窗。 */
+  readOnly?: boolean;
+  onObserve?: (sessionId: string) => void;
 }) {
   const sessions = useSessionStore((s) => s.sessions);
   const currentId = useSessionStore((s) => s.currentId);
@@ -48,7 +51,12 @@ export function Shell(props: {
         <Group h="100%" px="md" justify="space-between">
           <Text fw={700}>mewcode</Text>
           <Group gap="xs">
-            {props.onToggleTerminal && (
+            {props.readOnly === true && (
+              <Badge color="gray" variant="light" data-testid="readonly-badge">
+                只读观察
+              </Badge>
+            )}
+            {props.onToggleTerminal && props.readOnly !== true && (
               <Button
                 size="compact-xs"
                 variant={props.terminalOpen ? 'light' : 'subtle'}
@@ -74,16 +82,18 @@ export function Shell(props: {
         <Text size="xs" c="dimmed" mb="xs">
           会话
         </Text>
-        <Button
-          size="compact-sm"
-          variant="light"
-          mb="xs"
-          fullWidth
-          data-testid="new-session"
-          onClick={() => props.onNewSession?.()}
-        >
-          ＋ 新会话
-        </Button>
+        {props.readOnly !== true && (
+          <Button
+            size="compact-sm"
+            variant="light"
+            mb="xs"
+            fullWidth
+            data-testid="new-session"
+            onClick={() => props.onNewSession?.()}
+          >
+            ＋ 新会话
+          </Button>
+        )}
         <ScrollArea>
           <Stack gap={2}>
             {sessions.length === 0 && (
@@ -97,6 +107,10 @@ export function Shell(props: {
                 data-testid="session-item"
                 data-active={s.sessionId === currentId}
                 onClick={() => setCurrent(s.sessionId)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  props.onObserve?.(s.sessionId);
+                }}
                 style={{ padding: '6px 8px', borderRadius: 6, background: s.sessionId === currentId ? 'var(--mantine-color-default-hover)' : undefined }}
               >
                 <Text size="sm" truncate>

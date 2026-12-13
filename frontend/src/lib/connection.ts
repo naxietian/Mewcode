@@ -19,6 +19,8 @@ export interface WsLike {
 export interface ConnectionOptions {
   baseUrl?: string;
   token: string;
+  /** 观察模式：订阅指定会话的 /events（服务端按会话总线补发）。 */
+  sessionId?: string;
   onEvent: (env: Envelope) => void;
   onStatus?: (s: ConnStatus) => void;
   onResync?: (lastEventId: number | null) => void;
@@ -150,9 +152,10 @@ export class Connection {
     while (!this.stopped && epoch === this.epoch) {
       this.opts.onStatus?.('connecting');
       const lastId = this.seq.lastEventId;
+      const sessionQuery = this.opts.sessionId ? `?session=${encodeURIComponent(this.opts.sessionId)}` : '';
       try {
         await this.opts.connectSse({
-          url: `${this.opts.baseUrl}/events`,
+          url: `${this.opts.baseUrl}/events${sessionQuery}`,
           token: this.opts.token,
           lastEventId: lastId != null ? String(lastId) : undefined,
           signal,

@@ -94,4 +94,31 @@ describe('Shell（三栏骨架）', () => {
     expect(statusLabel('online')).toBe('已连接');
     expect(statusLabel('offline')).toBe('未连接');
   });
+
+  it('观察模式：只读徽章出现，"＋ 新会话"与终端按钮不渲染', () => {
+    render(
+      <MantineProvider>
+        <Shell link="online" readOnly onToggleTerminal={() => undefined} onNewSession={() => undefined}>
+          <div>时间线</div>
+        </Shell>
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('readonly-badge')).toBeInTheDocument();
+    expect(screen.queryByTestId('new-session')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('toggle-terminal')).not.toBeInTheDocument();
+  });
+
+  it('右键会话触发 onObserve(id)', () => {
+    const onObserve = vi.fn();
+    useSessionStore.setState({ sessions: [{ sessionId: 's-a', title: '甲' }] as never, currentId: 's-a' });
+    render(
+      <MantineProvider>
+        <Shell link="online" onObserve={onObserve}>
+          <div>时间线</div>
+        </Shell>
+      </MantineProvider>,
+    );
+    fireEvent.contextMenu(screen.getByTestId('session-item'));
+    expect(onObserve).toHaveBeenCalledWith('s-a');
+  });
 });
