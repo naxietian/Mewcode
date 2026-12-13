@@ -3,6 +3,8 @@
 > 上位：`spec-m4.md`（AC-M4-A1…D5）、`plan-m4-signing-todo-terminal-windows.md`
 > 自动验收：`scripts/accept-m4.ps1`（6 步）。手工项按"操作 → 发给 AI 的话 → 期望"逐条复验。
 > 用法：在仓库根目录 `pwsh -NoProfile -File scripts/accept-m4.ps1`；有证书机器加 `-Signature valid`。
+>
+> 2026-12-13 补：B1 之前"右侧是个空框"其实待办面板的空态（模型还没规划任务）；现在空态不占位，模型规划后侧栏才出现。复验时**必须以"收到真实回复"为前提**——只看到发送气泡不代表链路通（曾因 `TodoWriteTool` schema 缺外壳触发 NPE，消息被静默丢弃，SSE 只回 `LoopComplete(0)`）。
 
 ## 1. 自动验收（脚本）
 

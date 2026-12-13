@@ -35,8 +35,9 @@
 - B 段（待办面板）：☑ `TodoStore`/`TodoWriteTool`/`todo_update`/服务端持久化/前端面板，测试全绿（commit `49886d41`、`2f987b81`）。
 - C 段（PTY 终端）：☑ pty4j 0.14.0 + `/terminal` 帧 + xterm 面板；真机冒烟 PASS（commit `53667194`、`5c236458`、`ea0440f5`）。
 - D 段（多窗口）：☑ 每会话 `SessionHubs` + `/events?session=` + 桌面观察窗 + 前端只读模式；`transport.md` v1.2（commit `304e7404` 与 D 段提交）。
-- E 段：☑ `accept-m4.ps1` **6/6 PASS**；`checklist-m4.md` 含自动项 + 手工 AC "发给 AI 的话" 复验步骤；安装包 `desktop\release\mewcode-0.1.0-setup.exe`（208MB，未签名 + `signing-skipped.txt`）。
+- E 段：☑ `accept-m4.ps1` **6/6 PASS**；`checklist-m4.md` 含自动项 + 手工 AC "发给 AI 的话" 复验步骤；安装包重建于 2026-12-13 18:14（`desktop\release\mewcode-0.1.0-setup.exe`，218,088,932B，未签名 + `signing-skipped.txt`）。
 - 阶段 4 关账：自动项全过；**遗留手工项**（AC-M4-A2 自签复验、B1–B5 待办面板、C1–C6 终端、D1–D5 双窗口）留给用户按 `checklist-m4.md` 第 2 节复验。
+- 关账后热修（2026-12-13 17:5x）：**"发消息没反应"** 根因是 `TodoWriteTool.schema()` 返回裸 JSON Schema，`ToolRegistry` 在 openai 协议下 `Map.of(base.get("name")…)` 拿到 null 直接 NPE，每轮 `agentLoop` 首行崩溃；已修 schema + 补注册表级回归测试，并让 `Agent` 在 `LoopComplete(0)` 之前把异常当 `ErrorEvent` 抛出（此前错误被静默吞掉）。详见下文「2026-12-13 发送无反应的根因」。
 
 ## 阶段 3 收尾（2026-12-13，完成）
 
@@ -299,3 +300,16 @@
 - 期间文档修正：5.3 改为打包版可直接粘贴的启动步骤（`ae4b83ef`）；5.3 收尾改 pid 精确关闭并说明停服后的重连报错（`4aeae57b`）；复验步骤补 userData 定位与配置清理范围（`b7f23fee`、`9dae3465`）。
 - 结论：阶段 2 验收闭环，`release23` 可作为阶段 2 交付物；`checklist-m2.md` 已补 2026-12-11 结论行。
 - 下一步（给主对话）：阶段 2 收尾（tasks-m2 勾完、进度归档），再写阶段 3 的 `plan-m3` + `tasks-m3`；已知遗留只有两项环境问题（托盘图标本机不显示、`%LOCALAPPDATA%` ACL 导致 userData 重定向，均已有兜底）。
+
+### 2026-12-13 发送无反应：TodoWrite schema 缺外壳导致 NPE；待办空面板改成不占位
+
+用户复验阶段 4 时报「发消息没反应」，右侧还有一个没有任何说明的空框。定位与修复：
+
+- **现象**：`POST /messages` 返回 202，SSE 只有 `connected` / `replay_user` / `loop_complete`（`totalTurns:0`、0.015s），没有任何模型调用，也没有任何错误帧——静默失败。
+- **根因**：`ToolRegistry.getAllSchemas`（`src/main/java/com/mewcode/tool/ToolRegistry.java:104-110`）在 openai 协议下用 `Map.of("type","function","name",base.get("name"),"description",base.get("description"),"parameters",base.get("input_schema"))` 包装；而 `TodoWriteTool.schema()` 返回的是**裸 JSON Schema**（无 `name`/`description`/`input_schema`），于是 `Map.of` 收到 null → `NullPointerException`（`ImmutableCollections$MapN.<init>`）→ 每轮 `Agent.agentLoop` 第一行算 schema 就崩，**所有消息都发不出去**。B 段引入，`accept-m4` 6/6 与全部单测都没覆盖「内建工具 + openai 协议」组合，所以一路绿灯。
+- **为什么看不见错误**：`Agent.agentLoop` 的 `finally` 会先补一个 `LoopComplete(0)`，而 `run()` 的 catch 只在之后往队列塞 `ErrorEvent`；`RemoteServer` 收到 `LoopComplete` 就 `return` 不再消费，错误帧永远发不出来。已改为在 `finally` 之前 catch 并把 `ErrorEvent` 先入队（同时 `printStackTrace`），以后同类崩溃会直接显示在气泡里。
+- **修复**：`TodoWriteTool.schema()` 改为内建工具统一的外壳结构（`name` / `description` / `input_schema`，对齐 `AskUserTool.schema()`）；`TodoWriteToolTest` 原断言写的是错误裸结构（`assertEquals("object", schema.get("type"))`）所以一直绿，改为断言外壳，并新增 `registersIntoRegistryWithoutBreakingSchemaList`（注册表 + `openai-compat` / `anthropic` 两种协议取 schema 都不得 NPE）。
+- **右侧空框**：那是待办面板（`TodoPanel`，显示模型用 `TodoWrite` 规划的任务清单，只读，底部「让 AI 更新」把焦点交回输入框）。它空态 `return null`，但 `App.tsx` 无条件把 `aside` 传给 `AppShell`，于是渲染出一条 280px 宽、没有任何文字的侧栏。已改为 `hasTodos` 为真时才挂 `aside`——没有计划时右侧不占位，模型规划后自动出现。
+- **验证**：`gradlew test --tests '*TodoWriteToolTest*' --tests '*TodoWiringTest*'` 绿；`frontend` `tsc` 0 错 + vitest **121** 项绿；`npm run build` 后重打 jar（89,113,750B，含 `web/assets/index-DsWiS4kM.js`）并重打安装包；用**打包内**的 `release\win-unpacked\resources\mewcode.jar` 真机冒烟：`healthz=200`、首页引用新 bundle、发「只回复两个字：收到」→ `stream_text` / `stream_end` / `loop_complete`（`totalTurns:1`）。
+- **教训**：`accept-m4` 的协议冒烟只测了 SSE 事件形状，没有真的发一条消息让 agent 跑一轮；以后冒烟应至少包含「发一句话 → 收到 `stream_end`」。已在 checklist 复验步骤里要求真实发一条。
+

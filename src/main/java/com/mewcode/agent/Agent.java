@@ -157,7 +157,11 @@ public class Agent {
             try {
                 agentLoop(conv, queue);
             } catch (Exception e) {
-                putSafe(queue, new AgentEvent.ErrorEvent("Agent error: " + e.getMessage()));
+                // 异常必须先于 LoopComplete(0) 入队，否则消费方（RemoteServer/TUI）
+                // 看到 LoopComplete 就 return，错误被静默吞掉，界面表现为"发送没反应"。
+                putSafe(queue, new AgentEvent.ErrorEvent(
+                        "Agent error: " + (e.getMessage() != null ? e.getMessage() : e.toString())));
+                e.printStackTrace();
             }
         });
     }
@@ -508,6 +512,12 @@ public class Agent {
 
             putSafe(queue, new AgentEvent.TurnComplete(iteration));
         }
+        } catch (RuntimeException | Error e) {
+            // 错误必须先于 finally 里的 LoopComplete(0) 入队，否则消费方看到
+            // LoopComplete 就 return，界面表现为"发送没反应"（错误被静默吞掉）。
+            putSafe(queue, new AgentEvent.ErrorEvent(
+                    "Agent error: " + (e.getMessage() != null ? e.getMessage() : e.toString())));
+            e.printStackTrace();
         } finally {
             if (!loopCompleted) {
                 putSafe(queue, new AgentEvent.LoopComplete(0));

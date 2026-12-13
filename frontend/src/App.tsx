@@ -60,6 +60,7 @@ export default function App() {
 
   const currentId = useSessionStore((s) => s.currentId);
   const sessions = useSessionStore((s) => s.sessions);
+  const hasTodos = useSessionStore((s) => s.todos.length > 0);
   const setSessions = useSessionStore((s) => s.setSessions);
   const setCurrent = useSessionStore((s) => s.setCurrent);
   const blocks = useStreamStore((s) => s.blocks);
@@ -428,13 +429,17 @@ export default function App() {
               <TerminalPanel sessionId={currentId} token={token} onClose={() => setTerminalOpen(false)} />
             ) : null
           }
+          // 待办面板只在模型真的规划了任务后出现。空着的时候不占 280px 侧栏，
+          // 否则用户会看到一个没有任何说明的空框（m08374 的疑问就是这个）。
           aside={
-            <TodoPanel
-              onRequestUpdate={() => {
-                // spec B4：不在这里直接改状态，只把焦点带回输入框
-                document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
-              }}
-            />
+            hasTodos ? (
+              <TodoPanel
+                onRequestUpdate={() => {
+                  // spec B4：不在这里直接改状态，只把焦点带回输入框
+                  document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
+                }}
+              />
+            ) : null
           }
           footer={
             <>

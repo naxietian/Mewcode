@@ -58,11 +58,16 @@ public final class TodoWriteTool implements Tool {
                 "priority", Map.of("type", "integer", "description", "可选，数字越小越优先")));
         item.put("required", List.of("content", "status"));
 
-        Map<String, Object> schema = new LinkedHashMap<>();
-        schema.put("type", "object");
-        schema.put("properties", Map.of("todos", Map.of("type", "array", "items", item)));
-        schema.put("required", List.of("todos"));
-        return schema;
+        // 内建工具的 schema() 一律返回 {name, description, input_schema} 外壳：
+        // ToolRegistry.getAllSchemas 直接取 base.get("name")，缺键会让 Map.of 抛 NPE，
+        // 整个 agent 循环起不来（表现为"发送没反应"）。
+        return Map.of(
+                "name", name(),
+                "description", description(),
+                "input_schema", Map.of(
+                        "type", "object",
+                        "properties", Map.of("todos", Map.of("type", "array", "items", item)),
+                        "required", List.of("todos")));
     }
 
     @Override
