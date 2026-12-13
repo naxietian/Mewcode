@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, MantineProvider, Text } from '@mantine/core';
 import { Shell, type LinkState } from './components/Shell';
+import { TerminalPanel } from './components/TerminalPanel';
 import { Timeline } from './components/Timeline';
 import { Composer } from './components/Composer';
 import { Banner } from './components/Banner';
@@ -52,6 +53,7 @@ export default function App() {
   const [link, setLink] = useState<LinkState>('offline');
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [banner, setBanner] = useState<string | null>(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
 
   const currentId = useSessionStore((s) => s.currentId);
   const sessions = useSessionStore((s) => s.sessions);
@@ -381,6 +383,13 @@ export default function App() {
           link={link}
           onNewSession={() => void handleNewSession()}
           onExport={handleExport}
+          terminalOpen={terminalOpen}
+          onToggleTerminal={() => setTerminalOpen((open) => !open)}
+          terminal={
+            terminalOpen && token && currentId ? (
+              <TerminalPanel sessionId={currentId} token={token} onClose={() => setTerminalOpen(false)} />
+            ) : null
+          }
           aside={
             <TodoPanel
               onRequestUpdate={() => {

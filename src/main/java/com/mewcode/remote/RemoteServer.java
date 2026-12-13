@@ -1395,12 +1395,19 @@ public class RemoteServer {
     // 终端 WS 辅助（spec C2）
     // ────────────────────────────────────────────────────────────────────
 
-    /** 终端读线程 / WS 回调里发帧：连接已断时静默丢弃，不能把泵线程带崩。 */
+    /**
+     * 终端读线程 / WS 回调里发帧：连接已断时静默丢弃，不能把泵线程带崩。
+     *
+     * <p>Jetty 的 RemoteEndpoint 不允许并发 send：ready 由 WS 线程发、output 由泵线程发，
+     * 不加锁会触发"并发写"导致连接被关（实测就是 close 1011）。同一 WsContext 串行化即可。
+     */
     private static void sendQuiet(WsContext ctx, String text) {
-        try {
-            ctx.send(text);
-        } catch (RuntimeException ignored) {
-            // 客户端已断开
+        synchronized (ctx) {
+            try {
+                ctx.send(text);
+            } catch (Exception ignored) {
+                // 客户端已断开
+            }
         }
     }
 

@@ -26,6 +26,10 @@ export function Shell(props: {
   children: ReactNode;
   footer?: ReactNode;
   aside?: ReactNode;
+  /** 终端面板（spec C1）：挂在主区底部，开关在顶栏。 */
+  terminal?: ReactNode;
+  terminalOpen?: boolean;
+  onToggleTerminal?: () => void;
   onNewSession?: () => void;
   onExport?: () => void;
 }) {
@@ -44,6 +48,16 @@ export function Shell(props: {
         <Group h="100%" px="md" justify="space-between">
           <Text fw={700}>mewcode</Text>
           <Group gap="xs">
+            {props.onToggleTerminal && (
+              <Button
+                size="compact-xs"
+                variant={props.terminalOpen ? 'light' : 'subtle'}
+                data-testid="toggle-terminal"
+                onClick={() => props.onToggleTerminal?.()}
+              >
+                终端
+              </Button>
+            )}
             {props.onExport && (
               <Button size="compact-xs" variant="subtle" data-testid="export-session" onClick={() => props.onExport?.()}>
                 导出
@@ -97,6 +111,7 @@ export function Shell(props: {
       <AppShell.Main>
         <Box style={{ height: 'calc(100dvh - 48px - 2 * var(--mantine-spacing-sm))', display: 'flex', flexDirection: 'column' }}>
           <Box style={{ flex: 1, minHeight: 0 }}>{props.children}</Box>
+          {props.terminal && <Box mt="xs">{props.terminal}</Box>}
           {props.footer}
         </Box>
       </AppShell.Main>

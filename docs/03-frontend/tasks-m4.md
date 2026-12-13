@@ -17,8 +17,8 @@
 | 6 | 前端待办面板（TodoPanel + reduce + Shell aside） | B | ☑ | `TodoPanel.test.tsx` 3 + `reduce.test.ts` reduceTodos 4，前端 103 测试全绿 |
 | 7 | 终端会话/注册表（可注入工厂）+ pty4j 依赖 | C | ☑ | `TerminalSessionTest` 6 + `TerminalSmokeTest`（真 ConPTY 回显）；pty4j 0.14.0 |
 | 8 | `/terminal` WS + 帧协议 + transport.md v1.1 | C | ☑ | `TerminalFramesTest` 6 绿 + 编译通过；复用/只解除跟随/错误帧已在路由内实现，C3 真机验收留 D 段 |
-| 9 | 前端终端面板（xterm、字节级、会话跟随） | C | ☐ | `TerminalPanel.test.tsx`、`base64.test.ts` |
-| 10 | 打包/运行时/进程回收验证 | C | ☐ | jar + jlink 冒烟，无残留进程 |
+| 9 | 前端终端面板（xterm、字节级、会话跟随） | C | ☑ | `TerminalPanel.test.tsx` 4 + `base64.test.ts` 3 绿；前端 110 测试全绿 |
+| 10 | 打包/运行时/进程回收验证 | C | ☑ | jar 85MB + `smoke-terminal.ps1` 真机 PASS（open/echo/reopen 缓冲/tree-kill 无残留 shell）；jlink 运行时不涉及新模块，打包冒烟并入 E 段 accept-m4 |
 | 11 | 会话事件总线注册表 + `/events?session=` | D | ☐ | `SessionHubsTest` |
 | 12 | 桌面壳观察窗（URL/级联/IPC/生命周期） | D | ☐ | `observe.test.ts`、`ipc.test.ts` |
 | 13 | 前端观察模式（只读、指定会话 SSE、右键开窗） | D | ☐ | `observe.test.ts`、`Shell.test.tsx` |
@@ -41,3 +41,4 @@
 - （2026-12-13）B1：工具名按内建风格用 `TodoWrite`（计划草案写 `TodoWrite`，spec 未约束）；校验规则严格按 spec B1（content/三态/可选 priority），不引入草案里的"至少 3 项、最多 1 个进行中"硬限制；`TodoStore.Item` 带 `id` 与 `priority`。
 - （2026-12-13）A1：测试文件用 `signing.test.mjs`（ESM + createRequire 加载 CJS 实现），计划里写的 `.test.js` 在无 `"type":"module"` 的 package.json 下无法用 `import`；实现仍为 CJS 供 electron-builder `require()`。
 - （2026-12-13）C1：pty4j 用 **0.14.0**（计划写 0.12.7）；0.12.7 传递依赖 `org.jetbrains.pty4j:purejavacomm:0.0.11.1` 不在 Maven Central（解析 FAILED），0.14.0 只依赖 kotlin-stdlib + jna，可正常解析。真机 ConPTY 冒烟已通过（`TerminalSmokeTest`）。
+

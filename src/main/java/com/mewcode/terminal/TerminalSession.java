@@ -56,7 +56,11 @@ public final class TerminalSession {
                 if (read == 0) continue;
                 byte[] data = Arrays.copyOfRange(chunk, 0, read);
                 append(data);
-                onData.accept(data);
+                try {
+                    onData.accept(data);
+                } catch (RuntimeException ignored) {
+                    // 监听方的异常（如 WS 已断）不能把读线程带崩，否则会话就成僵尸了
+                }
             }
         } catch (IOException ignored) {
             // 进程退出/关闭时流被切断是正常路径
@@ -135,6 +139,10 @@ public final class TerminalSession {
             if (exitNotified) return;
             exitNotified = true;
         }
-        onExit.run();
+        try {
+            onExit.run();
+        } catch (RuntimeException ignored) {
+            // 同上：退出帧发不出去不影响进程回收
+        }
     }
 }
