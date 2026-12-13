@@ -1,6 +1,6 @@
-# 架构 v0.1（待审批）
+# 架构 v1.0（已批准）
 
-> 状态：**草案**。上位文件：[spec-visual-v1.md](03-frontend/spec-visual-v1.md)、[frontend-selection-checklist.md](03-frontend/frontend-selection-checklist.md)
+> 状态：**已批准 v1.0（2026-12-07）**。上位文件：[spec-visual-v1.md](03-frontend/spec-visual-v1.md)、[frontend-selection-checklist.md](03-frontend/frontend-selection-checklist.md)
 > 本文只定**边界与不变量**；具体控件、组件树、Java 类结构留给 plan 层。
 
 ## 1. 一页图

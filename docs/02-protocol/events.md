@@ -1,6 +1,6 @@
-# 事件契约 v0.1-draft（待审批）
+# 事件契约 v1.0（已批准）
 
-> 状态：**草案，字段与命名尚未冻结**。冻结后只允许"加字段/加类型"，不允许改名或改语义。
+> 状态：**已批准 v1.0（2026-12-07）**，字段与命名已冻结。此后只允许"加字段/加类型"，不允许改名或改语义。
 > 上位文件：[spec-visual-v1.md](../03-frontend/spec-visual-v1.md)；选型依据：[frontend-selection-checklist.md](../frontend-selection-checklist.md) §1.5、§4
 > 机器可读版本：`schema/`（待生成）；本文与 schema 冲突时以 schema 为准。
 

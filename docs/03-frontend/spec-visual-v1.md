@@ -1,6 +1,6 @@
 # MewCode 可视化前端 v1 · Spec
 
-> 状态：**草案 v0.1，待审批**
+> 状态：**已批准 v1.0（2026-12-07）**；实现与验收见 `checklist-v1.md` / `checklist-m2.md` / `checklist-m3.md`
 > 上游决策：[frontend-selection-checklist.md](frontend-selection-checklist.md)（已定稿，本文件不重复其选型理由）
 > 契约：[events.md](../02-protocol/events.md)（协议字段与重放规则）
 > 本文件只描述**行为**，不出现类名、方法名、文件路径；这些在 plan 层。

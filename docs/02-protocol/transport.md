@@ -1,6 +1,6 @@
-# 传输契约 v0.1（待审批）
+# 传输契约 v1.0（已批准）
 
-> 状态：**草案**。上位文件：[events.md](events.md)、[architecture.md](../01-architecture.md)
+> 状态：**已批准 v1.0（2026-12-07）**。上位文件：[events.md](events.md)、[architecture.md](../01-architecture.md)
 > 内容：端点表、SSE 细节、WS 帧、REST 约定、鉴权、生命周期时序、幂等与错误处理。
 > 与 events.md 的分工：events.md 定义**事件语义**，本文定义**它们怎么在路上走**。
 

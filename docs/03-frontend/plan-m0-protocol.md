@@ -1,6 +1,6 @@
 # 阶段 0 计划：协议先行（plan-m0-protocol）
 
-> 状态：**草案，待审批**。规格来源：[spec-visual-v1.md](spec-visual-v1.md)（F1–F18 / AC1–AC9）、[events.md](../02-protocol/events.md) v0.1、[transport.md](../02-protocol/transport.md) v0.1、[architecture.md](../01-architecture.md) v0.1。
+> 状态：**完成**（2026-12-07 批准并执行；`tasks-m0` 全部 ☑，`accept-m0` 5/5）。规格来源：[spec-visual-v1.md](spec-visual-v1.md)（F1–F18 / AC1–AC9）、[events.md](../02-protocol/events.md) v1.0、[transport.md](../02-protocol/transport.md) v1.0、[architecture.md](../01-architecture.md) v1.0。
 > 格式：superpowers `writing-plans`——每任务含 **Files / Interfaces / 失败测试 → 实现 → 通过 → 提交**。
 > 阶段 0 结束时**不产出任何前端代码**；产出是"契约可跑通 + 有测试锁住"的桥层。
 
