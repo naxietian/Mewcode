@@ -8,8 +8,10 @@ package com.mewcode.session;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mewcode.conversation.ConversationManager;
+import com.mewcode.todo.TodoStore;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -198,6 +200,39 @@ public class SessionManager {
         } catch (JsonProcessingException ignored) {
             // best-effort: a failed boundary just means the next resume replays
             // verbatim, which is still correct (backward-compatible).
+        }
+    }
+
+    /**
+     * 保存会话待办快照（整表覆盖）。文件：`sessionsDir/<sessionId>.todos.json`。
+     *
+     * <p>和会话 jsonl 分开存的原因：待办是"最新状态"而不是事件流，读的时候只需要最后一份；
+     * 覆盖写也不会污染 append-only 的对话日志。写入失败静默（best-effort），不打断对话。
+     */
+    public static void saveTodos(String workDir, String sessionId, List<TodoStore.Item> items) {
+        if (workDir == null || workDir.isBlank() || sessionId == null || sessionId.isBlank()) return;
+        try {
+            Path baseDir = sessionsDir(workDir);
+            Files.createDirectories(baseDir);
+            String json = MAPPER.writeValueAsString(items == null ? List.of() : items);
+            Files.writeString(baseDir.resolve(sessionId + ".todos.json"), json,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException ignored) {
+            // 尽力而为：待办落盘失败不该打断正在进行的对话
+        }
+    }
+
+    /** 读取会话待办快照；没有文件 / 文件损坏返回空列表（坏数据不能毒化会话）。 */
+    public static List<TodoStore.Item> loadTodos(String workDir, String sessionId) {
+        if (workDir == null || workDir.isBlank() || sessionId == null || sessionId.isBlank()) return List.of();
+        Path file = sessionsDir(workDir).resolve(sessionId + ".todos.json");
+        if (!Files.exists(file)) return List.of();
+        try {
+            List<TodoStore.Item> items = MAPPER.readValue(Files.readString(file),
+                    new TypeReference<List<TodoStore.Item>>() {});
+            return items == null ? List.of() : List.copyOf(items);
+        } catch (IOException ignored) {
+            return List.of();
         }
     }
 

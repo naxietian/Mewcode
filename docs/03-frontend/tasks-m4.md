@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | 1 | 签名决策纯函数（resolveSigningPlan/signCommand/skippedNotice） | A | ☑ | `desktop/scripts/signing.test.mjs` 5 测试绿（ea1905a8） |
 | 2 | 构建接入签名 + verify-signature.ps1 + signing.md | A | ☑ | 构建成功 + `release/signing-skipped.txt`（78B）；setup.exe 213,700,145B 未签名 exit=2；yml 增加 `afterAllArtifactBuild` 与 `compression: normal` |
-| 3 | TodoStore + TodoWriteTool + 会话落盘 | B | ☐ | `TodoWriteToolTest`、`SessionManagerTodosTest` |
+| 3 | TodoStore + TodoWriteTool + 会话落盘 | B | ☑ | `TodoStoreTest` 10 + `TodoWriteToolTest` 5 + `SessionManagerTodosTest` 5 全绿 |
 | 4 | `todo_update` 事件与契约（events.md v1.1） | B | ☐ | `EventMappingTest` |
 | 5 | 执行器发事件 + 服务端注册/持久化/切换装载 | B | ☐ | `StreamingExecutorTest` |
 | 6 | 前端待办面板（TodoPanel + reduce + Shell aside） | B | ☐ | `TodoPanel.test.tsx`、`reduce.test.ts` |
@@ -38,4 +38,5 @@
 
 - （2026-12-13）无。
 - （2026-12-13）A2：本机 `%LOCALAPPDATA%`/`%TEMP%` ACL 拒绝，打包须设 `ELECTRON_CACHE`/`ELECTRON_BUILDER_CACHE`/`TEMP` 到工作区；已写入 `signing.md` 并将在 `accept-m4.ps1` 内置。
+- （2026-12-13）B1：工具名按内建风格用 `TodoWrite`（计划草案写 `TodoWrite`，spec 未约束）；校验规则严格按 spec B1（content/三态/可选 priority），不引入草案里的"至少 3 项、最多 1 个进行中"硬限制；`TodoStore.Item` 带 `id` 与 `priority`。
 - （2026-12-13）A1：测试文件用 `signing.test.mjs`（ESM + createRequire 加载 CJS 实现），计划里写的 `.test.js` 在无 `"type":"module"` 的 package.json 下无法用 `import`；实现仍为 CJS 供 electron-builder `require()`。
