@@ -176,8 +176,11 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
         kind: 'retry',
         retry: { reason: String(d.reason ?? ''), waitMs: Number(d.waitMs ?? 0) },
       });
-    case 'system':
-      return push(state, { kind: 'system', text: String(d.text ?? '') });
+    case 'system': {
+      // 后端 system 事件载荷是 {message}（events.md §6），历史版本用过 text，两者都兜住
+      const text = String(d.message ?? d.text ?? '');
+      return push(state, { kind: 'system', text });
+    }
     case 'replay_user':
       return push(state, { kind: 'user', text: String(d.text ?? '') });
     case 'replay_assistant':

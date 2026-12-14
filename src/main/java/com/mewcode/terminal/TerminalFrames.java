@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * `/terminal` WebSocket 的帧编解码（transport.md §9）。
+ * `/terminal` WebSocket 的帧编解码（transport.md §10）。
  *
  * <p>终端流量是任意字节（含 ANSI 控制序列），不适合塞 JSON 字符串，所以统一 base64；
  * 帧是文本 JSON，便于抓包和浏览器侧调试。这里只做"语法/大小/类型"校验，

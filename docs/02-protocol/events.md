@@ -1,6 +1,6 @@
-# 事件契约 v1.1（已批准）
+# 事件契约 v1.3（已批准）
 
-> 状态：**v1.1（2026-12-13，阶段 4 新增 `todo_update`）**；v1.0 字段与命名仍冻结。此后只允许"加字段/加类型"，不允许改名或改语义。
+> 状态：**v1.3（2026-12-14，终审对齐实现：`mode` 归入已实现、修正 `system`/`replay_*`/`ask_user`/`connected` 字段口径）**；v1.0 字段与命名仍冻结。此后只允许"加字段/加类型"，不允许改名或改语义。
 > 上位文件：[spec-visual-v1.md](../03-frontend/spec-visual-v1.md)；选型依据：[frontend-selection-checklist.md](../frontend-selection-checklist.md) §1.5、§4
 > 机器可读版本：`schema/`（待生成）；本文与 schema 冲突时以 schema 为准。
 
@@ -48,15 +48,15 @@
 
 | type | data 字段 | 语义 |
 |---|---|---|
-| `connected` | `session`, `cwd`, `serverVersion` | 建连后首个事件；可重复下发 |
+| `connected` | `session`, `cwd` | 建连后首个事件；可重复下发（`serverVersion` 曾列、实现未下发，已删） |
 | `commands` | `commands[]` | 可用命令列表 |
 | `stream_text` | `text` | 助手增量文本；需按 `seq` 拼接到当前助手消息 |
 | `thinking_text` | `text` | 思考增量文本 |
 | `stream_end` | `text`（本段全文） | 一段流式文本结束；可多次出现 |
 | `tool_use` | `toolId`, `toolName`, `args` | 工具开始；`toolId` 为本次调用唯一标识 |
 | `tool_result` | `toolId`, `toolName`, `output`, `isError`, `elapsed` | 工具结束 |
-| `permission_request` | `id`, `toolName`, `description`, `expiresAt` | 审批请求（`expiresAt` 新增/待定） |
-| `ask_user` | `id`, `questions[{question, options[{label, description}]}]` | 追问请求 |
+| `permission_request` | `id`, `toolName`, `description` | 审批请求；超时（实现为 5 分钟）后自动 DENY，**不**另发 `approval_expired`/`approval_cancelled` |
+| `ask_user` | `id`, `questions[{question, options: string[]}]` | 追问请求；**当前只下发选项 label**，`header`/`description`/`multiSelect` 未过 Web 通道（m5 候选） |
 | `turn_complete` | `turn` | 一轮结束 |
 | `loop_complete` | `totalTurns` | 整个循环结束 |
 | `usage` | `inputTokens`, `outputTokens`, `cacheReadTokens?`, `cacheWriteTokens?` | 用量；缓存字段待定 |
@@ -66,24 +66,24 @@
 | `system` | `message` | 系统提示文本 |
 | `command_done` | `{}` | 命令执行完成（替代超时猜测） |
 | `clear` | `{}` | 清空当前会话视图 |
-| `replay_user` / `replay_assistant` | `content` | 历史回放 |
+| `replay_user` / `replay_assistant` | `text` | 历史回放（实现与前端均按 `text`，旧写 `content` 已更正） |
 | `pong` | `{}` | 应用层心跳应答 |
 
 ### 3.2 新增（v1 必须）
 
 | type | data 字段 | 语义 | 服务的需求 |
 |---|---|---|---|
-| `tool_output_chunk` | `toolId`, `chunk`, `stream`(stdout/stderr) | 工具执行中的增量输出 | F8 |
-| `file_change` | `path`, `kind`(create/modify/delete), `before`, `after`, `toolId` | 结构化文件变更 | F14 |
-| `approval_expired` | `id`, `reason` | 审批超时失效 | F11/F12 |
-| `approval_cancelled` | `id`, `reason` | 审批被中断取消 | F11/F12 |
-| `context_usage` | `inputTokens`, `maxContext`, `percent` | 上下文占比（与 `usage` 合并或并存，待定） | F15 |
+| `tool_output_chunk` | `toolId`, `chunk`, `stream`(stdout/stderr) | 工具执行中的增量输出（Bash 流式管道已接产生点） | F8 |
 | `todo_update` | `items[{id, content, status(pending/in_progress/completed), priority?}]` | 待办整表更新（每次都是完整列表，不是增量） | spec-m4 B2 |
 | `mode` | `mode`(`plan`/`default`) | 计划模式进入/退出通知；前端据此显示「计划模式（只读）」徽章。重放不含该事件，刷新后按默认处理 | spec-m4 B5 |
 
 ### 3.3 预留（v1 不下发，前端须忽略）
 
-`plan_update`、`subagent_progress`、`terminal_output`、`a2ui_chunk`。
+`plan_update`、`subagent_progress`、`a2ui_chunk`、`resync_required`。
+
+终端下行帧（`terminal_ready`/`terminal_output`/`terminal_exit`/`terminal_error`）走 `/terminal` WS，**已实现**，契约见 [transport.md](transport.md) §10。
+
+以下四个类型**仍是契约、实现未接**（终审 2026-12-14 核对，m5 候选）：`file_change`、`context_usage`、`approval_expired`、`approval_cancelled`。
 
 ## 4. 上行指令
 
@@ -149,6 +149,8 @@ pending ─────────┤
 |---|---|---|
 | v1.0 | 2026-12-07 | 冻结首版：帧格式、15 个下行 type、6 个上行指令、重放与审批状态机 |
 | v1.1 | 2026-12-13 | 新增下行 `todo_update`（阶段 4 待办面板）；其余不变，旧客户端忽略未知 type 即可 |
+| v1.2 | 2026-12-14 | `mode`（计划模式进入/退出）落地并为前端徽章所依赖；`tool_output_chunk` 接上 Bash 流式产生点 |
+| v1.3 | 2026-12-14 | 终审对齐：`connected` 删 `serverVersion`；`replay_*` 字段 `content`→`text`；`ask_user` 明确为 `options: string[]`；`permission_request` 去掉未实现的 `expiresAt`；`terminal_*` 移出租留区并指向 transport §10 |
 
 ## 附录：Java 侧对照（非规范，仅供实现参考）
 
@@ -168,4 +170,4 @@ pending ─────────┤
 | `permission_request` | `PermissionRequestEvent(..., CompletableFuture<PermissionReply>)` |
 | `ask_user` | `AskUserRequestEvent(questions, CompletableFuture<Map<String,String>>)` |
 
-缺口：`seq`/`sessionId`/`ts` 需在桥接层注入；`tool_output_chunk`、`file_change`、审批超时与查询均**尚不存在**，属阶段 0 的实现范围。
+缺口：`seq`/`sessionId`/`ts` 需在桥接层注入；`file_change`、`context_usage`、审批超时/取消事件仍**未实现**（m5 候选）；`tool_output_chunk` 已接产生点。

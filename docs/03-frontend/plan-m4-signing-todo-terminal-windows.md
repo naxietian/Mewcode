@@ -487,7 +487,7 @@ git commit -m "feat(m4-c): /terminal WebSocket（token+origin 鉴权、字节级
 
 - [ ] **Step 3: 接入布局与快捷键**
 
-`TerminalPanel` 放在 `AppShell.Main` 内 Timeline 与 StatusBar 之间（高 260px，`todoOpen`/`terminalOpen` 互不冲突）；`App` 监听 keydown：`` Ctrl+` `` 切 `terminalOpen`；会话切换时 `transport.close()` 并按新 session 重建（后端进程保留）。
+`TerminalPanel` 放在 `AppShell.Main` 内 Timeline 与 StatusBar 之间（高 300px，`todoOpen`/`terminalOpen` 互不冲突，实现值 300px）；`App` 监听 keydown：`` Ctrl+` `` 切 `terminalOpen`；会话切换时 `transport.close()` 并按新 session 重建（后端进程保留，面板重开不回放历史）。
 
 - [ ] **Step 4: 测试 + 类型检查**
 

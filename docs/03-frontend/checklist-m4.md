@@ -6,7 +6,7 @@
 >
 > 2026-12-13 补：B1 之前"右侧是个空框"其实待办面板的空态（模型还没规划任务）；现在空态不占位，模型规划后侧栏才出现。复验时**必须以"收到真实回复"为前提**——只看到发送气泡不代表链路通（曾因 `TodoWriteTool` schema 缺外壳触发 NPE，消息被静默丢弃，SSE 只回 `LoopComplete(0)`）。
 >
-> 2026-12-13 第二轮补（`bd7269a6`）：① B1 真根因是系统提示只教了 `TaskCreate`、从没提 `TodoWrite`，已新增 Planning 段并写成机械条款（"列 N 步计划"⇒同一轮先调 TodoWrite、N 项）；小模型可能仍不服从，**判断方法是看该会话 jsonl 里有没有 `TodoWrite` 的 tool_call**——有 call 但面板不出现才是前端 bug；② 新增 E 段：设置窗口的 API Key 掩码；③ 最新可复验产物是 `desktop\release-m4b`（`release-m4` 打包时 app.asar 被句柄锁住 EBUSY，故换目录）。
+> 2026-12-13 第二轮补（`bd7269a6`）：① B1 真根因是系统提示只教了 `TaskCreate`、从没提 `TodoWrite`，已新增 Planning 段并写成机械条款（"列 N 步计划"⇒同一轮先调 TodoWrite、N 项）；小模型可能仍不服从，**判断方法是看该会话 jsonl 里有没有 `TodoWrite` 的 tool_call**——有 call 但面板不出现才是前端 bug；② 新增 E 段：设置窗口的 API Key 掩码。（当时的可复验产物是 `release-m4b`；**当前最终归档见 `desktop\release30\`**，打包时 app.asar 被句柄锁住 EBUSY 的处置经验见 `00-progress.md`。）
 
 ## 1. 自动验收（脚本）
 
@@ -24,7 +24,7 @@
 ## 2. 手工验收（每项先准备）
 
 准备（二选一）：
-- 桌面壳：`desktop\release-m4b\win-unpacked\启动-mewcode.cmd`（免安装，走 `MEWCODE_HOME` 复用现有配置），或安装 `desktop\release-m4b\mewcode-0.1.0-setup.exe`；
+- 桌面壳（最终归档版）：解压 `desktop\release30\mewcode-0.1.0-win-unpacked.zip` 后双击 `启动-mewcode.cmd`，或安装 `desktop\release30\mewcode-0.1.0-setup.exe`（说明见 `release30\README-release30.md`）；脚本刚打出的最新构建在 `desktop\release\`；
 - 纯后端：`java -jar build\libs\mewcode.jar --remote=19060`，浏览器打开日志里的 `http://127.0.0.1:PORT/?token=…`。
 
 并准备好后端已配置的模型（`~/.mewcode/config.yaml` 的 `api_key`）。
@@ -97,6 +97,7 @@
 | 2026-12-14 | lead | B1–B5 用户 PASS；命令回显修复（`release-m4e`） | 用户原话「B1-5 功能测试全部通过」。随后报 `/plan` 必须打空格、报红后下一条消息被吞：命令分支补 `replay_user` 回显 + 未知命令按最长前缀回退。打包版实测：`/plan更新…` 无 error、`mode=plan`；`/xyz` 报红后 `你好` 正常回显。**C1–C6、D1–D5、E1–E3 待复验** |
 | 2026-12-14 | lead | **C 段用户 PASS**；D1/D3 修复（`release-m4i`） | 用户原话「c段都测试通过了」。D1：菜单改用 Mantine 9.9 的 `Menu.ContextMenu`（`Menu.Target` 默认 `trigger=click` 导致左键也弹菜单），现在左键只切会话、右键才弹；观察窗里会话项不可点。D3：观察窗"未活动"原来根本没实现，补 `localStorage` 会话同步 + `storage` 监听 + 橙色提示。浏览器双标签实测：右键弹菜单 ✓、左键不弹且切会话 ✓、主窗口切 B 后观察窗出现"未活动"、切回 A 消失 ✓；前端 23 文件 123 项绿、tsc 0 错。**D2/D4/D5、E1–E3 待复验** |
 | 2026-12-14 | 用户 | **阶段 4 手工验收 B/C/D/E 全 PASS** | 用户原话「BCDE我均已测试完成并通过了」。D1–D5、E1–E3 全部通过；A1/A3 由 `accept-m4.ps1` 6/6 PASS 覆盖，A2 自签为可选项未做。最终产物 `desktop\release-m4i`（setup.exe 218,119,014B @17:21:20）。**阶段 4 关账** |
+| 2026-12-14 | lead | **终审修复 + 验收复现 + release30 归档** | reviewer 只读终审指出「6/6 不可复现」及 6 处高优先契约漂移（connected.sessionId 断言、CSC_LINK 变量名、verify-signature 路径/参数、system 载荷字段、C4 口径与实现相反、`Ctrl+`` ` `` 无实现）+ 中低优先若干。已逐条修复并补测试。**自动验收重跑 6/6 PASS**：jar 89,143,643B、后端 415 项绿（`TerminalSmokeTest` 在无控制台环境按假设跳过）、前端 23 文件 125 项、桌面壳 54 项、真机 SSE 主路/观察路/404、安装包 218,119,812B @19:41:39。归档 `desktop\release30\`：setup.exe + win-unpacked.zip（256.41MB，272 项，含内置 JRE）+ `SHA256SUMS.txt` + `README-release30.md` |
 
 > 打包说明：本机首次失败于 `app-builder` 重新下载 Electron（卡 20+ 分钟）与 NSIS `!tempfile` 失败；
 > 已改为 `electronDist: node_modules/electron/dist` 离线复用 + `TEMP`/`TMP` 同时指向可写目录，详见 `signing.md`。

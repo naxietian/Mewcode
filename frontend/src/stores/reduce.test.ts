@@ -26,6 +26,16 @@ describe('reduceEvent（事件 → 时间线块）', () => {
     expect(s.blocks.map((x) => x.text)).toEqual(['想', '说', '再想']);
   });
 
+  it('system 事件读 message 字段（后端载荷是 {message}）', () => {
+    const s = reduceEvent(b([]), ev('system', { message: '已切换到计划模式' }));
+    expect(s.blocks[0]).toMatchObject({ kind: 'system', text: '已切换到计划模式' });
+  });
+
+  it('system 事件兼容旧的 text 字段，两者都在时以 message 为准', () => {
+    const s = reduceEvent(b([]), ev('system', { message: 'm', text: 't' }));
+    expect(s.blocks[0]).toMatchObject({ kind: 'system', text: 'm' });
+  });
+
   it('tool_use 与 tool_result 按 toolId 配对，保持调用顺序', () => {
     let s = b([]);
     s = reduceEvent(s, ev('tool_use', { toolId: 't1', toolName: 'ReadFile', args: { path: 'a' } }));

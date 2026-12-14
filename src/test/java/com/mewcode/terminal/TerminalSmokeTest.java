@@ -23,7 +23,15 @@ class TerminalSmokeTest {
         StringBuilder output = new StringBuilder();
         CountDownLatch echoed = new CountDownLatch(1);
         try {
-            TerminalSession session = registry.getOrCreate("smoke", "D:/develop/mewcode-java", 80, 24);
+            TerminalSession session;
+            try {
+                session = registry.getOrCreate("smoke", "D:/develop/mewcode-java", 80, 24);
+            } catch (IllegalStateException cannotCreatePty) {
+                // 无控制台的受限环境（CI 容器、部分沙箱）建不了 ConPTY：
+                // 视为环境不满足而跳过，而不是把环境问题当成回归。
+                assumeTrue(false, "当前环境无法创建 ConPTY，跳过真机冒烟：" + cannotCreatePty.getMessage());
+                return;
+            }
             session.start(bytes -> {
                 synchronized (output) {
                     output.append(new String(bytes, StandardCharsets.UTF_8));

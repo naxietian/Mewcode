@@ -69,6 +69,20 @@ export default function App() {
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
+
+  // Ctrl+` 开关终端面板（spec AC-M4-C1）；只读观察窗不接管
+  const readOnlyForKeys = observe.enabled;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (readOnlyForKeys) return;
+      if (event.ctrlKey && !event.altKey && !event.metaKey && event.key === '`') {
+        event.preventDefault();
+        setTerminalOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [readOnlyForKeys]);
   /** 计划模式徽章：/plan 进入时后端广播 mode=plan，ExitPlanMode 成功后广播 mode=default。 */
   const [planActive, setPlanActive] = useState(false);
 

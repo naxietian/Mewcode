@@ -32,11 +32,11 @@ npm run dist        # 正常出包；release/signing-skipped.txt 写明原因
 ## 验证
 
 ```powershell
-pwsh -NoProfile -File scripts\verify-signature.ps1 -Path release\mewcode-<版本>-setup.exe
+pwsh -NoProfile -File desktop\scripts\verify-signature.ps1 -Path desktop\release\mewcode-<版本>-setup.exe
 # 退出码：0=Valid；2=NotSigned；1=无效/文件不存在
 ```
 
-`accept-m4.ps1` 的第 5 步即调用它：无证书环境下断言"构建成功 + `signing-skipped.txt` 存在"，不把未签名当失败。
+`accept-m4.ps1` 的第 6 步在 `-Signature valid` 路径调用它（`-Signature skipped` 路径只断言"构建成功 + `signing-skipped.txt` 存在"，不把未签名当失败）；`-Signature valid` 需要 `$env:WIN_CSC_LINK` 指向本地 PFX 且设置 `$env:CSC_KEY_PASSWORD`（本仓库不提供证书）。
 
 ## 限制
 

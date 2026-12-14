@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -16,9 +17,24 @@ import java.util.Map;
  */
 public final class Pty4jFactory implements PtyFactory {
 
+    /**
+     * 终端允许继承的环境变量白名单。后端进程本身带着
+     * {@code MEWCODE_REMOTE_TOKEN} 等密钥（见 desktop/src/backend.ts），
+     * 全量透传会让用户在终端里 {@code echo $env:MEWCODE_REMOTE_TOKEN} 就能回显密钥（AC-M4-C5）。
+     */
+    private static final List<String> ENV_ALLOW = List.of(
+            "PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "OS",
+            "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+            "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+            "CommonProgramFiles", "CommonProgramFiles(x86)",
+            "USERNAME", "USERDOMAIN", "PUBLIC", "NUMBER_OF_PROCESSORS",
+            "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PSModulePath",
+            "LANG", "LC_ALL", "HOME", "SHELL", "USER", "LOGNAME", "DISPLAY",
+            "XDG_RUNTIME_DIR", "TERM_PROGRAM");
+
     @Override
     public PtyProcessHandle spawn(String shell, String cwd, int cols, int rows) throws IOException {
-        Map<String, String> env = new HashMap<>(System.getenv());
+        Map<String, String> env = inheritedEnv();
         env.putIfAbsent("TERM", "xterm-256color");
         env.putIfAbsent("COLORTERM", "truecolor");
 
@@ -30,6 +46,18 @@ public final class Pty4jFactory implements PtyFactory {
                 .setInitialRows(Math.max(2, rows))
                 .setConsole(false);
         return new Handle(builder.start());
+    }
+
+    /** 按 {@link #ENV_ALLOW} 过滤 {@code System.getenv()}，保留原变量名大小写。 */
+    static Map<String, String> inheritedEnv() {
+        Map<String, String> env = new HashMap<>();
+        System.getenv().forEach((key, value) -> {
+            boolean allowed = ENV_ALLOW.stream().anyMatch(name -> name.equalsIgnoreCase(key));
+            if (allowed) {
+                env.put(key, value);
+            }
+        });
+        return env;
     }
 
     /**

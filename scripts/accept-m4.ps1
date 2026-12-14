@@ -84,19 +84,27 @@ Step '5/6 真机 SSE（主路/观察路/404）' {
     if (-not $sid) { throw '没有会话可观察' }
     $frame = (curl.exe -s -N --max-time 3 -H "Authorization: Bearer $token" "http://127.0.0.1:$port/events?session=$sid" 2>&1 | Select-Object -First 3) -join "`n"
     if ($frame -notmatch 'event: connected') { throw "观察路未收到 connected: $frame" }
-    if ($frame -notmatch ('"sessionId":"' + $sid + '"')) { throw "观察路 sessionId 不符: $frame" }
+    # connected 帧的实际载荷是 {session, cwd}（RemoteServer.java:266/1383）；sessionId 是历史命名，两种都认
+    if ($frame -notmatch ('"session(?:Id)?":"' + [regex]::Escape($sid) + '"')) { throw "观察路 session 不符: $frame" }
     Write-Host "SSE 主路/观察路/404 OK（session=$sid）"
   } finally {
     if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+    Remove-Item -LiteralPath $log, "$log.err" -Force -ErrorAction SilentlyContinue
   }
 }
 
 # 6. 签名路径 + 打包
 Step "6/6 打包（Signature=$Signature）" {
   if ($Signature -eq 'valid') {
-    $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Select-Object -First 1
-    if (-not $cert) { throw '本机没有代码签名证书，-Signature valid 需要先造自签证书（见 docs/03-frontend/signing.md）' }
-    $env:CSC_LINK = $cert.Thumbprint
+    # 打包侧只读 WIN_CSC_LINK（desktop/scripts/signing.js），且只支持本地 PFX（见 docs/03-frontend/signing.md）
+    $pfx = $env:MEWCODE_SIGN_PFX
+    if (-not $pfx) {
+      $candidate = Get-ChildItem (Join-Path $root '.cache\codesign') -Filter '*.pfx' -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($candidate) { $pfx = $candidate.FullName }
+    }
+    if (-not $pfx -or -not (Test-Path -LiteralPath $pfx)) { throw 'valid 需要 PFX：设置 $env:MEWCODE_SIGN_PFX，或把证书放到 .cache\codesign\*.pfx（见 signing.md）' }
+    if (-not $env:CSC_KEY_PASSWORD) { throw 'valid 需要 $env:CSC_KEY_PASSWORD（PFX 密码）' }
+    $env:WIN_CSC_LINK = $pfx
   }
   Push-Location desktop
   try {
@@ -111,8 +119,10 @@ Step "6/6 打包（Signature=$Signature）" {
     if (-not $skip) { throw '缺少 signing-skipped.txt' }
     Write-Host '签名跳过标记 OK'
   } else {
-    & .\scripts\verify-signature.ps1 -Expect Valid
-    if ($LASTEXITCODE -ne 0) { throw 'verify-signature 未通过' }
+    # 校验脚本在 desktop/scripts，参数只有 -Path；退出码 0=Valid、2=NotSigned、1=无效
+    & (Join-Path $root 'desktop\scripts\verify-signature.ps1') -Path $setup.FullName
+    if ($LASTEXITCODE -ne 0) { throw "verify-signature 未通过（exit $LASTEXITCODE）" }
+    Write-Host '签名校验 OK（Valid）'
   }
 }
 

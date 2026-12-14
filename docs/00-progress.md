@@ -27,7 +27,7 @@
 - 自动口径：前端 **96** 项、desktop **40** 项、后端全量绿。
 - 分支只剩 `main`；`tasks-m0..m3` 全部 ☑；阶段 1/2/3 文档在 `docs/` 归档。
 
-**遗留（均有兜底，不阻塞交付）**：托盘图标本机通知区域不显示；`%LOCALAPPDATA%` ACL 导致 userData 重定向；静默安装 `/S` 被本机安全软件拦（手动向导正常）；PTY 终端 / 待办面板 / 多窗口未做（见「下一步」的 m4 候选）。
+**遗留（均有兜底，不阻塞交付）**：托盘图标本机通知区域不显示；`%LOCALAPPDATA%` ACL 导致 userData 重定向；静默安装 `/S` 被本机安全软件拦（手动向导正常）。~~PTY 终端 / 待办面板 / 多窗口未做~~ → **阶段 4 已关账**（见下）。
 
 **阶段 4（m4）关账**（2026-12-14）：四件套 = 签名接入 / 待办面板 / PTY 终端 / 多窗口（主可写+观察窗只读）。用户按 `checklist-m4.md` 手工复验 **B/C/D/E 段全部 PASS**（原话「BCDE我均已测试完成并通过了」）；A 段由脚本覆盖（A1、A3 已过，A2 自签为可选项未做）。
 
@@ -36,8 +36,8 @@
 - C 段（PTY 终端）：☑ pty4j 0.14.0 + `/terminal` 帧 + xterm 面板；真机冒烟 PASS（commit `53667194`、`5c236458`、`ea0440f5`）。
 - D 段（多窗口）：☑ 每会话 `SessionHubs` + `/events?session=` + 桌面观察窗 + 前端只读模式；`transport.md` v1.2（commit `304e7404` 与 D 段提交）。
 - E 段：☑ `accept-m4.ps1` **6/6 PASS**；`checklist-m4.md` 含自动项 + 手工 AC "发给 AI 的话" 复验步骤；安装包重建于 2026-12-13 18:14（`desktop\release\mewcode-0.1.0-setup.exe`，218,088,932B，未签名 + `signing-skipped.txt`）。
-- 阶段 4 关账（2026-12-14）：自动项 `accept-m4.ps1` 6/6 PASS + 手工 B/C/D/E 全 PASS；最终复验产物 **`desktop\release-m4i`**（setup.exe 218,119,014B @17:21:20、jar 89,142,514B）。
-- 复验轮修复（全部计划外、已进主线，最新 `ebeaf110`）：发送无反应（TodoWrite schema NPE）、`/plan` 卡死（计划路径反斜杠未豁免 + ExitPlanMode 失败仍结束回合 + 远程模式不恢复权限）、命令回显与紧贴参数、终端不可用（`java.io.tmpdir` 固定到 userData）、终端满屏红（PSReadLine 历史路径）、右键菜单只在右键弹（`Menu.ContextMenu`）、观察窗「未活动」（localStorage + `storage` 事件）。
+- 阶段 4 关账并归档（2026-12-14）：自动项 `accept-m4.ps1` **6/6 可复现** + 手工 B/C/D/E 全 PASS + reviewer 终审问题清零；发布归档 **`desktop\release30`**（setup.exe 218,119,812B @19:41:39、win-unpacked.zip 256.41MB、`SHA256SUMS.txt`、`README-release30.md`）。
+- 复验轮修复（全部计划外、已进主线）：发送无反应（TodoWrite schema NPE）、`/plan` 卡死（计划路径反斜杠未豁免 + ExitPlanMode 失败仍结束回合 + 远程模式不恢复权限）、命令回显与紧贴参数、终端不可用（`java.io.tmpdir` 固定到 userData）、终端满屏红（PSReadLine 历史路径）、右键菜单只在右键弹（`Menu.ContextMenu`）、观察窗「未活动」（localStorage + `storage` 事件）。
 - 关账后热修（2026-12-13 17:5x）：**"发消息没反应"** 根因是 `TodoWriteTool.schema()` 返回裸 JSON Schema，`ToolRegistry` 在 openai 协议下 `Map.of(base.get("name")…)` 拿到 null 直接 NPE，每轮 `agentLoop` 首行崩溃；已修 schema + 补注册表级回归测试，并让 `Agent` 在 `LoopComplete(0)` 之前把异常当 `ErrorEvent` 抛出（此前错误被静默吞掉）。详见下文「2026-12-13 发送无反应的根因」。
 
 ## 阶段 3 收尾（2026-12-13，完成）
@@ -122,14 +122,14 @@
 
 ## 下一步（按序）
 
-**阶段 4（m4）已关账（2026-12-14）**：实现 + 自动验收 + 用户手工复验（B/C/D/E）全部通过，最后产物 `desktop\release-m4i`。
+**阶段 4（m4）已关账并归档（2026-12-14）**：实现 + 自动验收（6/6 可复现）+ 用户手工复验（B/C/D/E）全部通过，终审问题已修完，发布归档 `desktop\release30`。
 
 1. [x] A/B/C/D 四段实现，测试全绿
 2. [x] `accept-m4.ps1` 6/6 PASS
 3. [x] 用户手工复验 B/C/D/E 全 PASS
-4. [x] 复验反馈修复（详见「当前阶段」关账段，最新提交 `ebeaf110`）
-5. [ ] **可选：换一个 reviewer 会话做终审**（读 `docs/03-frontend/spec-m4.md` + `checklist-m4.md` + `git log`，只找"文档说的和代码/实测不一致"的点）
-6. [ ] **可选：出 release30 归档包**（把 `release-m4i` 定名为发布版、补 `signing.md` 的正式签名说明；A2 自签复验仍缺证书）
+4. [x] 复验反馈修复（详见「当前阶段」关账段）
+5. [x] reviewer 只读终审（结论：6 处高优先 + 若干中低，逐条修复并补测试）
+6. [x] 出 release30 归档包（`desktop\release30\`：安装包 + win-unpacked zip + SHA256SUMS + README；A2 自签复验仍缺证书）
 7. [ ] **下一阶段候选（需先出 spec 再开工，等用户点单）**：
    - 真证书代码签名 + 静默安装加固（本机安全软件拦 `/S`、SmartScreen 提示）
    - 多项目并行 / 多会话并行执行（当前明确只做"单会话执行 + 多会话查看"）
@@ -149,13 +149,13 @@
 - ~~事件环形缓冲容量？~~ **已定：4096 帧/会话**（`new SseHub(4096, sessionId)`），不落盘（历史走 `GET /sessions/{id}/messages`，**已实现**）
 - Electron 版本是否与"纯浏览器模式"共用同一份前端构建产物？（当前假设：是）
 - `AskUserRequestEvent` 的多问题是否允许部分回答后提交？（当前实现：整组提交，缺省空答案）
-- ~~`tool_output_chunk` 何时接上产生点？~~ **阶段 2 之后再定**（当前只有契约与映射；需要 Bash 流式管道）
+- ~~`tool_output_chunk` 何时接上产生点？~~ **已接**：`BashTool` 流式输出经 `StreamingExecutor` 产出 `ToolOutputChunkEvent`，`RemoteServer:1161` 广播 `tool_output_chunk`（终审 2026-12-14 核对）。
 - 进程重启后历史丢失：`GET /sessions/{id}/messages` 只回本进程缓冲；要不要落盘到会话文件（阶段 3 再定）
 - **多会话未实现**：侧栏只能展示当前会话，没有"新建/切换"；补做要重初始化 Agent/Conversation 并换 `SseHub`（建议单列任务，阶段 2 前定）
 
 ## 关键事实锚点（省去重新读代码）
 
-- 事件源：`src/main/java/com/mewcode/agent/AgentEvent.java`，**15 个 record**（原 13 个 + `ToolOutputChunkEvent(toolId, chunk, stream)` + `FileChangeEvent(path, kind, before, after, toolId)`）
+- 事件源：`src/main/java/com/mewcode/agent/AgentEvent.java`，**16 个 record**（原 13 个 + `ToolOutputChunkEvent(toolId, chunk, stream)` + `FileChangeEvent(path, kind, before, after, toolId)` + `TodoUpdateEvent(items)`）
 - 桥层（全部在 `src/main/java/com/mewcode/remote/protocol/`）：`EventEnvelope(type,seq,sessionId,ts,data)`、`EventCodec`（`frame` 返回 LinkedHashMap，`toSseData` 出 JSON，`sseBlock` 出三行帧，`from(AgentEvent)` 出 `EventPayload`，审批/thinking-complete 返回 null）、`SeqAllocator`、`EventRingBuffer`（容量 ≤0 抛 IAE；`covers(lastSeq)`：`lastSeq > latestSeq` 直接 false，空缓冲只认 0，否则最旧 seq ≤ lastSeq+1）、`SseHub(容量, sessionId)`、`SseSink` 端口、`ServletSseSink`（`startAsync` + `setTimeout(0)` + 持有 `ServletOutputStream`；Javalin 自带的 `SseHandler` 在回调返回时关连接，**不要用**）、`JavalinSseSink`（仅测试用）、`ApprovalRegistry`（id `perm_N`/`ask_N`，同 id 只结算一次）、`ServerToken`（32 位小写 hex，`MessageDigest.isEqual` 常量时间）
 - `RemoteServer`：`GET /`（直接吐 `index.html` 字节，302 会丢 `?token=`）、`GET /index.html`、`GET /assets/*`（`/web` CLASSPATH 静态托管）、`GET /healthz`、`GET /events`（**路由线程守连接**：`ctx.res().getOutputStream()` + 15s 心跳 `Thread.sleep`，写失败退出；`startAsync`/`SseHandler` 都会被 Javalin 在路由返回时结束）、`GET /sessions`、`GET /sessions/{id}/messages`（历史回放：`{sessionId, seq, events:[Envelope]}`，别的 id 404 `unknown_session`）、`GET /approvals`、`POST /messages`（202）、`POST /approvals/{id}`（409 `already_settled`）、`WS /ws`（只上行，**query `?token=` 校验，失败 close 1008**）；`before` 过滤器放行 `/`、`/index.html`、`/healthz`、`/assets/`，其余校验 `Authorization: Bearer <token>`（**before 不覆盖 WS 升级**）；启动打印 `Remote UI: http://127.0.0.1:<port>/?token=<token>`（完整地址，直接可点）与 `Access token`；`/favicon.ico` 仍 401（噪音，未处理）
 - 前端关键位置：`frontend/src/App.tsx`（装配：token → 启动时 `listSessions → history(id) → apply → conn.start(latestSeq)`；401 → `link='unauthorized'` 显示"令牌无效"页）、`lib/connection.ts`（SSE+WS+退避重连+`Last-Event-ID`；`start(lastSeq)` 先 seed 游标；SSE 401 停止重试）、`lib/sse.ts`（手写 fetch 解析，`SseHttpError.status`）、`lib/seq.ts`（游标/去重/缺口/`seed`）、`lib/reduce.ts`（块归并：`stream_text`/`thinking_text` 增量、`tool_use` 建卡）、`components/Shell.tsx`（切会话时 `setCurrent` + `stream.reset()`；`LinkState` 含 `unauthorized`）、`lib/token.ts`（URL `?token=` 优先，写 `localStorage.mewcode.token`）、`vite.config.ts`（dev 代理 `127.0.0.1:5200`、`base:'/'`）
@@ -442,3 +442,21 @@ Error reading or writing history file 'C:\Users\Lenovo\AppData\Roaming\Microsoft
 **D3 根因**：这个能力**从来没实现过**——观察窗只是 URL 带 `observe=1&session=<id>` 固定目标，没有任何"主窗口当前会话"的信息源，所以谈不上"未活动"。补法：主窗口把 `currentId` 写进同源 `localStorage`（`mewcode.activeSession`），观察窗监听 `storage` 事件；两者不一致时在时间线上方渲染橙色「未活动：主窗口当前打开的是其他会话；切回本会话后恢复实时」，切回即消失。桌面壳两个 `BrowserWindow` 同源同分区，`storage` 事件照常互通。
 
 **验证**：前端 `tsc` 0 错、`vitest` 23 文件 **123 项全绿**（新增「左键不弹菜单」「观察窗里点会话不切换目标」两条）；再用 m4i 的 jar 直跑 + 浏览器双标签实测：右键 → 出现「在新窗口打开（只读）」✓；左键 → 不弹菜单且会话切到被点的那条 ✓；观察标签在主窗口切到 B 后出现橙色「未活动」✓，切回 A 后消失 ✓。产物：**`desktop\release-m4i`**（setup.exe 218,119,014B @17:21:20、jar 89,142,514B）。
+
+### 2026-12-14 终审修复 + 验收可复现 + release30 归档
+
+用户批准「先 reviewer 终审、再 release30 归档，阶段 5 归档后再开」。reviewer 只读终审的结论是：m4 主链路与产物证据充分，但**"6/6 PASS" 在当前代码下不可复现**，且协议文档有 6 处高优先漂移。逐条修复：
+
+**自动验收（高 1）**：`scripts/accept-m4.ps1` 第 5 步断言 `connected` 含 `"sessionId"`，实现只发 `{session, cwd}`——改为兼容 `sessionId|session`；第 6 步 `-Signature valid` 设的是 `CSC_LINK`，打包侧只读 `WIN_CSC_LINK`（`desktop/scripts/signing.js:25`）——改为读 `WIN_CSC_LINK`（源 `$env:MEWCODE_SIGN_PFX` 或 `.cache\codesign\*.pfx` + `CSC_KEY_PASSWORD`）；签名校验从"不存在的 `scripts\verify-signature.ps1 -Expect Valid`"改为 `desktop\scripts\verify-signature.ps1 -Path …` 并检查退出码。
+
+**系统提示空白（高 2）**：后端 `system` 事件载荷是 `{message}`，前端 `reduce.ts` 只读 `d.text`——改为 `d.message ?? d.text`，补两条单测。
+
+**AC-M4-C4 口径（高 3）**：spec 要求"重开能看到上次输出"，实现也回放 buffered，但用户 2026-12-14 明确"重开看不到才是对的"。按用户口径改实现：`RemoteServer` 终端 OPEN 不再回放 `session.buffered()`，`TerminalFrames.ready(..., new byte[0])`（PTY 进程保留）；spec-m4 的 C3/AC-M4-C4 与 transport §10 同步改写。
+
+**`Ctrl+`` ` `` 未实现（高 4）**：`App.tsx` 补 keydown 监听，只读观察窗不接管。
+
+**协议漂移（高 5/6 + 中低）**：`events.md` 升 v1.3（replay_* 用 `text`、ask_user options 为 `string[]` 并注明 header/description/multiSelect 未下发、去 serverVersion/expiresAt、预留帧改为实现未接清单）；`transport.md` 升 v1.3（`POST /messages` 只回 `{accepted:true}` 无 seq、terminal_open 复用进程不回放、buffered 恒空）；`TodoStore` 自动 id 登记 `ids`；`Pty4jFactory` 终端 env 改白名单（不把 `MEWCODE_REMOTE_TOKEN` 等带进 shell，AC-M4-C5）；`TerminalSmokeTest` 在无控制台环境按 `assumeTrue` 跳过（不再把环境限制当回归）；`TerminalFrames` 注释 §9→§10；plan 终端高度 260→300；progress 旧锚点与 checklist 准备路径同步。
+
+**复验结果（关键：这次真的可复现）**：`pwsh -NoProfile -File scripts\accept-m4.ps1` → **6/6 PASS**。证据：① jar 89,143,643B（`build\libs\mewcode.jar`）；② 后端 415 项绿（1 项按环境跳过）；③ 前端 `tsc` 0 错 + 23 文件 **125 项**绿；④ 桌面壳 **54 项**绿；⑤ 真机 SSE：`/healthz` 200、`/` 200、`/events?session=未知` 404、主路/观察路 `connected`；⑥ 安装包 218,119,812B @19:41:39、`signing-skipped.txt` 存在。
+
+**release30 归档**（`desktop\release30\`）：`mewcode-0.1.0-setup.exe`（218,119,812B，sha256 `f3928764…`）、`mewcode-0.1.0-win-unpacked.zip`（256.41MB，272 项，未包含用户数据目录，内含启动器与内置 JRE，sha256 `f9f6acd4…`）、`SHA256SUMS.txt`、`README-release30.md`（启动方式/已知限制/卸载）。A2 自签复验仍缺证书（`.cache\codesign` 无 PFX），属于需用户提供凭据的可选项。

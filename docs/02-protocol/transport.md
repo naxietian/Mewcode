@@ -1,6 +1,6 @@
-# 传输契约 v1.1（终端帧为计划内新增，待审批）
+# 传输契约 v1.3（阶段 4 已关账）
 
-> 状态：**v1.0 已批准（2026-12-07）；v1.1 增加 `/terminal` 终端帧，随阶段 4 计划批准**。上位文件：[events.md](events.md)、[architecture.md](../01-architecture.md)
+> 状态：**v1.0 已批准（2026-12-07）；v1.1 `/terminal` 终端帧；v1.2 观察模式；v1.3 终审对齐（见版本记录）**。上位文件：[events.md](events.md)、[architecture.md](../01-architecture.md)
 > 内容：端点表、SSE 细节、WS 帧、REST 约定、鉴权、生命周期时序、幂等与错误处理。
 > 与 events.md 的分工：events.md 定义**事件语义**，本文定义**它们怎么在路上走**。
 
@@ -40,7 +40,7 @@ data: {"type":"tool_use","seq":1042,"sessionId":"s_...","ts":1767000000123,"data
 
 ### 2.2 连接与心跳
 
-- 连接后 200ms 内下发 `connected`（含 `session`、`cwd`、`serverVersion`）。
+- 连接后 200ms 内下发 `connected`（含 `session`、`cwd`；`serverVersion` 未实现，已从契约删除）。
 - 每 15s 下发 `: keep-alive` 注释行（或 `event: ping`），防止中间设备断连。
 - `retry: 2000` 由服务端首帧给出，覆盖浏览器默认退避。
 - 客户端**不**在断线时轮询；完全依赖 `EventSource` 自动重连 + 补发。
@@ -108,7 +108,7 @@ POST /messages
 { "content": "…", "conversationId": "可选" }
 ```
 
-- 202 → `{ "accepted": true, "seq": 当前最新 }`；后续全部经 SSE 下发（服务端会先发一条 `replay_user` 进缓冲，刷新后可恢复用户气泡）。
+- 202 → `{ "accepted": true }`（不含 `seq`，实现如此；要 seq 用 `GET /sessions/{id}/messages`）；后续全部经 SSE 下发（服务端会先发一条 `replay_user` 进缓冲，刷新后可恢复用户气泡）。
 - 生成中重复提交：**409**（`code: busy`），前端提示"上一轮还在执行"。
 
 ### 5.3 会话
@@ -189,7 +189,7 @@ POST /messages
 
 | 帧 | 必填 | 说明 |
 |---|---|---|
-| `terminal_open` | `sessionId`；`cols`/`rows` 可选（默认 120×30，夹取 2–1000） | 首次打开或切回该会话：复用已有进程并回放缓冲（C3） |
+| `terminal_open` | `sessionId`；`cols`/`rows` 可选（默认 120×30，夹取 2–1000） | 首次打开或切回该会话：复用已有进程，但**不回放历史输出**（C4 由用户 2026-12-14 定：重开呈现新终端） |
 | `terminal_input` | `data`（base64，解码后 ≤ 256KB） | 按键/粘贴；写入 PTY |
 | `terminal_resize` | `cols`/`rows` | 窗口尺寸变化 |
 | `terminal_close` | — | 只停止跟随（进程保留）；关应用才回收 |
@@ -205,7 +205,7 @@ POST /messages
 
 | 帧 | 触发 |
 |---|---|
-| `terminal_ready` | `terminal_open` 成功的确认；`buffered` 是滚动缓冲快照（前 512KB 内最新内容，C3） |
+| `terminal_ready` | `terminal_open` 成功的确认；`buffered` 恒为空串（不回放，见 `terminal_open`） |
 | `terminal_output` | PTY 有新输出（大小不定，前端追加到 xterm） |
 | `terminal_exit` | 进程退出（`code` 未知时为 -1）；前端标"进程已退出"，可重开 |
 | `terminal_error` | 打不开/写失败；**只影响终端面板**，事件流与聊天继续（C6） |
@@ -215,7 +215,7 @@ POST /messages
 - 与 `/ws` 相同：仅回环监听；`onConnect` 校验 `Origin` 与 `?token=`，失败 `closeSession(1008)`。
 - 同一连接同时只跟随一个会话；对未 open 的连接发 input/resize → 回 `terminal_error`，不崩连接。
 - 断开连接（关面板/断网）只解除跟随，PTY 存活；重新 open 复用进程（C3 的核心验收点）。
-- 不做逐帧 `seq`：终端语义是"字节流"，快照 + 增量即可；重放靠 `buffered`。
+- 不做逐帧 `seq`：终端语义是"字节流"，增量即可；**不做重放**（`buffered` 字段保留但恒为空串，见 10.2/10.3）。
 
 ### 10.5 版本记录
 
@@ -223,6 +223,8 @@ POST /messages
 |---|---|---|
 | v1.0 | 2026-12-07 | 初版（SSE/WS/REST/鉴权） |
 | v1.1 | 2026-12-13 | 新增 `/terminal` 终端帧（§10）；端点表补一行 |
+| v1.2 | 2026-12-13 | 新增观察模式（§11）：`/events?session=` 路由、只读规则 |
+| v1.3 | 2026-12-14 | 终审对齐：`connected` 删 `serverVersion`；`POST /messages` 实际只回 `{accepted:true}`；终端 open 不再回放历史（`buffered` 恒空） |
 
 ## 11. 观察模式（`?session=`，v1.2 新增）
 

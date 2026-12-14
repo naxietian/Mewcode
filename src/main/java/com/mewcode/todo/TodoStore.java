@@ -63,6 +63,8 @@ public final class TodoStore {
             String id = asText(raw.get("id"));
             if (id.isBlank()) {
                 id = "t" + nextId++;
+                // 生成的 id 也要登记：否则同一请求里"先自动生成 t1、后显式传 t1"会产出两条同 id
+                ids.add(id);
             } else if (!ids.add(id)) {
                 throw new IllegalArgumentException("待办 id 重复：" + id);
             }

@@ -406,12 +406,12 @@ public class RemoteServer {
                                     TerminalSession session = terminals.getOrCreate(
                                             frame.sessionId(), System.getProperty("user.dir"), cols, rows);
                                     attached.put(ctx, frame.sessionId());
-                                    // 先抓快照再挂监听：快照与首帧之间丢的字节极小，换来"不重复回放"
-                                    byte[] buffered = session.buffered();
+                                    // 用户 2026-12-14 定：面板重开呈现"新终端"，不回放历史输出（AC-M4-C4）。
+                                    // PTY 进程本身保留，只是不再把旧缓冲塞回 xterm。
                                     session.start(bytes -> sendQuiet(ctx, TerminalFrames.output(bytes)),
                                             () -> sendQuiet(ctx, TerminalFrames.exit(-1)));
                                     sendQuiet(ctx, TerminalFrames.ready(frame.sessionId(),
-                                            TerminalRegistry.defaultShell(), cols, rows, buffered));
+                                            TerminalRegistry.defaultShell(), cols, rows, new byte[0]));
                                     log("终端打开 session=%s cols=%s rows=%s", frame.sessionId(), cols, rows);
                                 } catch (Throwable error) {
                                     // C6：启动失败只影响终端面板，事件流/聊天照常。
