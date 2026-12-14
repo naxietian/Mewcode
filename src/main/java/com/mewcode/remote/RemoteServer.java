@@ -413,9 +413,14 @@ public class RemoteServer {
                                     sendQuiet(ctx, TerminalFrames.ready(frame.sessionId(),
                                             TerminalRegistry.defaultShell(), cols, rows, buffered));
                                     log("终端打开 session=%s cols=%s rows=%s", frame.sessionId(), cols, rows);
-                                } catch (RuntimeException error) {
-                                    // C6：启动失败只影响终端面板，事件流/聊天照常
-                                    sendQuiet(ctx, TerminalFrames.unavailable(String.valueOf(error.getMessage())));
+                                } catch (Throwable error) {
+                                    // C6：启动失败只影响终端面板，事件流/聊天照常。
+                                    // 必须 catch Throwable：PTY 原生库初始化失败抛的是
+                                    // NoClassDefFoundError("Could not initialize class …")，
+                                    // 原先只接 RuntimeException，错误直接冒到 WS 层变成
+                                    // InternalServerError 关闭，前端只能显示"连接断开"。
+                                    log("终端打开失败 session=%s: %s", frame.sessionId(), error);
+                                    sendQuiet(ctx, TerminalFrames.unavailable(describeTerminalError(error)));
                                 }
                             }
                             case INPUT -> withAttached(ctx, attached, session -> {
@@ -1468,6 +1473,26 @@ public class RemoteServer {
                 // 客户端已断开
             }
         }
+    }
+
+    /**
+     * 终端启动失败时给前端的可读原因：原生库静态初始化失败只有类名，必须补上类型，
+     * 否则 UI 上只剩一句"连接断开"，看不出到底是 PTY 起来了没。
+     */
+    private static String describeTerminalError(Throwable error) {
+        Throwable root = error;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String message = root.getMessage();
+        if (message == null || message.isBlank()) {
+            message = error.getClass().getSimpleName();
+        }
+        if (root.getClass() == error.getClass()) {
+            return message;
+        }
+        return message + " (" + error.getClass().getSimpleName() + " → "
+                + root.getClass().getSimpleName() + ")";
     }
 
     /** 对"当前连接已打开终端"的行帧执行动作；没开就回一条可读错误。 */

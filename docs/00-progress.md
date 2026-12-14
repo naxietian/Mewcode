@@ -382,3 +382,19 @@
 - `/xyz 测试未知命令` 后再发 `你好` → `replay_user{/xyz…}` → `error{Unknown command…}` → `command_done` → `replay_user{你好}` → `loop_complete`，下一条不再被吞。
 - 打包前 `gradlew shadowJar -x test` 成功，jar 89,141,266B @15:55:39；产物在 **`desktop\release-m4e`**（setup.exe 218,117,261B @15:56:37）。打包仍按老规矩：先停 mewcode/java 进程，再换新输出目录。
 - 计划模式下 Bash 仍会弹审批（Plan 模式对 COMMAND 走 ASK，符合设计）；测试会话因等我回答 `ask_user` 一直占着全局 `streaming`，收尾时重启应用即恢复。
+### 2026-12-14 终端「连接断开」排查：是启动环境的沙箱，不是代码（release-m4f）
+
+用户报「每一个对话都是 终端 · 连接断开」。直接对 `/terminal` WS 复现：`terminal_open` 后服务端 `close=InternalServerError desc="Could not initialize class com.pty4j.windows.winpty.WinPty"`。把错误改成可读后拿到真因：
+
+```
+java.lang.UnsatisfiedLinkError: Failed to create temporary file for
+/com/sun/jna/win32-x86-64/jnidispatch.dll library: 拒绝访问。
+```
+
+原因：这次实例是 agent 从**文件沙箱**里 `Start-Process` 起的，java 子进程继承"只许写 workspace"的限制；pty4j/JNA 需要把 `jnidispatch.dll` 解到 `%TEMP%`（`C:\Users\…\AppData\Local\Temp`）被拒 → PTY 起不来 → WS 抛错关闭 → 前端只能显示"连接断开"。打包本身没问题（jar 内 `resources/com/pty4j/native/win/x86_64/` 下 winpty/conpty 原生库齐全）。
+
+**改进**（`RemoteServer.java`）：`/terminal` 的 OPEN 分支改 `catch (Throwable)`——`NoClassDefFoundError` 是 `LinkageError`，原先只接 `RuntimeException`，错误冒到 WS 层变 500；新增 `describeTerminalError()` 把根因带给前端，UI 显示「终端 · 不可用 · <原因>」。
+
+**验证**：把 `TEMP/TMP` 指到可写目录重启打包版 → `terminal_ready{shell: pwsh.exe}`，WS 发 `echo mewcode-ok\r` 回显 `mewcode-ok`（C1 路径通）；不指 TEMP 时显示「终端不可用：Failed to create temporary file … 拒绝访问」。
+
+**结论**：用户从桌面双击 `启动-mewcode.cmd`／安装包启动即可，终端无需改代码；agent 沙箱里起的实例必然没有终端（PSReadLine 历史也会报 `Access to the path … is denied`，同一个原因）。产物：**`desktop\release-m4f`**（setup.exe 218,117,838B @16:37:10、jar 89,141,527B）。
