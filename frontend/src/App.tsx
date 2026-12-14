@@ -31,6 +31,9 @@ const schemeProps =
     ? ({ defaultColorScheme: 'auto' } as const)
     : ({ forceColorScheme: requestedScheme } as const);
 
+/** 主窗口把"当前会话"写在这里，观察窗靠它判断自己是否已不在主窗口（D3）。 */
+const ACTIVE_SESSION_KEY = 'mewcode.activeSession';
+
 /**
  * 事件入口：待办走会话 store（整表替换），其余交给时间线 reducer。
  * 放在模块级，避免 effect 依赖一个每次渲染都新建的闭包。
@@ -48,6 +51,15 @@ export default function App() {
   const [seed] = useState(() => Number(new URLSearchParams(window.location.search).get('seed') ?? 0));
   /** 观察窗（spec AC-B5）：只读、固定目标会话、不开 WS 上行。 */
   const [observe] = useState(() => parseObserve(window.location.search));
+  /** 主窗口当前会话写在 localStorage，观察窗据此判断自己是否"未活动"。 */
+  const [mainActive, setMainActive] = useState<string | null>(() => {
+    if (!observe.enabled) return null;
+    try {
+      return window.localStorage.getItem(ACTIVE_SESSION_KEY);
+    } catch {
+      return null;
+    }
+  });
   const [token] = useState(() => {
     const t = readToken(window.location.search);
     if (t) window.history.replaceState(null, '', `${window.location.pathname}${stripToken(window.location.search)}`);
@@ -82,6 +94,28 @@ export default function App() {
   const serverSessionRef = useRef<string | null>(null);
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
+
+  // 主窗口把当前会话同步到 localStorage；观察窗监听 storage 事件判断"未活动"
+  useEffect(() => {
+    if (observe.enabled || !currentId) return;
+    try {
+      window.localStorage.setItem(ACTIVE_SESSION_KEY, currentId);
+    } catch {
+      /* 隐私模式写不了就退化成永远"活动" */
+    }
+  }, [currentId, observe.enabled]);
+
+  useEffect(() => {
+    if (!observe.enabled) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === ACTIVE_SESSION_KEY) setMainActive(e.newValue);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [observe.enabled]);
+
+  /** 观察窗的目标会话不是主窗口当前会话 → 显示"未活动"。 */
+  const observeInactive = observe.enabled && mainActive !== null && mainActive !== observe.sessionId;
 
   // 1) 会话列表：拿到"服务端当前会话"，首次进入时把它设为 currentId
   useEffect(() => {
@@ -474,6 +508,11 @@ export default function App() {
           }
         >
           <Banner text={banner} />
+          {observeInactive && (
+            <Text size="sm" c="orange" data-testid="observe-inactive" px="md" py={6}>
+              未活动：主窗口当前打开的是其他会话；切回本会话后恢复实时
+            </Text>
+          )}
           <Box onClick={() => undefined} style={{ height: 'calc(100% - 40px)' }}>
             <Timeline
               blocks={blocks}

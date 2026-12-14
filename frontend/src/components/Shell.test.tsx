@@ -120,10 +120,32 @@ describe('Shell（三栏骨架）', () => {
     );
     // 菜单项默认不渲染：右键前不应出现
     expect(screen.queryByText('在新窗口打开（只读）')).not.toBeInTheDocument();
+    // 左键只切会话，不弹菜单（D1 反馈：只有右键才出现「在新窗口打开（只读）」）
+    fireEvent.click(screen.getByTestId('session-item'));
+    expect(screen.queryByText('在新窗口打开（只读）')).not.toBeInTheDocument();
     // 右键只弹菜单，不直接开窗
     fireEvent.contextMenu(screen.getByTestId('session-item'));
     expect(onObserve).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByText('在新窗口打开（只读）'));
     expect(onObserve).toHaveBeenCalledWith('s-a');
+  });
+
+  it('观察窗里点会话不会切换目标（D3：不能随意切换）', () => {
+    useSessionStore.setState({
+      sessions: [
+        { sessionId: 's-a', title: '甲' },
+        { sessionId: 's-b', title: '乙' },
+      ] as never,
+      currentId: 's-a',
+    });
+    render(
+      <MantineProvider>
+        <Shell link="online" readOnly>
+          <div>时间线</div>
+        </Shell>
+      </MantineProvider>,
+    );
+    fireEvent.click(screen.getAllByTestId('session-item')[1]!);
+    expect(useSessionStore.getState().currentId).toBe('s-a');
   });
 });

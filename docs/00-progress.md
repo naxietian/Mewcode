@@ -421,3 +421,16 @@ Error reading or writing history file 'C:\Users\Lenovo\AppData\Roaming\Microsoft
 **修复**：`src/main/java/com/mewcode/terminal/Pty4jFactory.java` 新增 `commandFor(shell)`：pwsh/powershell 启动参数改为 `-NoLogo -NoExit -Command "Set-PSReadLineOption -HistorySavePath '<java.io.tmpdir>\mewcode-ps-history.txt'"`（桌面端已把 `java.io.tmpdir` 固定到安装目录下可写位置）；cmd/unix shell 不变。顺带去掉了 PowerShell 版本横幅。单测 `TerminalSessionTest.powershellGetsWritableHistoryPathAndOtherShellsAreLeftAlone`。
 
 **验证**（m4h 的 jar 直跑，`%TEMP%` 用系统默认）：`terminal_ready` → 提示符直接出现、无红字 → `echo clean-ok` 回显 `clean-ok`，`RED_ERROR_PRESENT=False`。后端 411 项仅 `TerminalSmokeTest` 环境性失败（沙箱里建不了 PTY，和本次改动无关）。产物：**`desktop\release-m4h`**（setup.exe 218,118,862B @16:55:48、jar 89,142,301B）。
+
+### 2026-12-14 D 段两处修正：右键菜单只在右键弹、观察窗补「未活动」（release-m4i）
+
+用户复验到 D 段，反馈两条（C 段已全部 PASS，C4 口径确认为"重开看不到上次输出才是对的"）：
+
+1. **D1**：左键点会话也会弹出「在新窗口打开（只读）」，应该只有右键弹。
+2. **D3**：主窗口切到 B 后，观察窗没有显示「未活动」，还能随意切换会话。
+
+**D1 根因**：侧栏用的是受控 `Menu`（`opened` + `onChange`），但 Mantine 9.9 的 `Menu` 默认 `trigger="click"`——只要包了 `Menu.Target`，左键就被它接管成开菜单。`trigger="contextMenu"` 这个值在 9.9 的类型里不存在（`"click" | "hover" | "click-hover" | undefined`），正解是 9.9 新增的 `<Menu.ContextMenu>` 子组件（走 `useContextMenuHandlers`，按指针位置弹）。改法：`Shell.tsx` 把 `<Menu.Target>` 换成 `<Menu.ContextMenu>`，删掉手写的 `onContextMenu`；左键回到按钮自己的 `onClick`（只切会话）。另外观察窗（`readOnly`）里会话项的可点性也关掉了——D3 里"能随意切换会话"就是它。
+
+**D3 根因**：这个能力**从来没实现过**——观察窗只是 URL 带 `observe=1&session=<id>` 固定目标，没有任何"主窗口当前会话"的信息源，所以谈不上"未活动"。补法：主窗口把 `currentId` 写进同源 `localStorage`（`mewcode.activeSession`），观察窗监听 `storage` 事件；两者不一致时在时间线上方渲染橙色「未活动：主窗口当前打开的是其他会话；切回本会话后恢复实时」，切回即消失。桌面壳两个 `BrowserWindow` 同源同分区，`storage` 事件照常互通。
+
+**验证**：前端 `tsc` 0 错、`vitest` 23 文件 **123 项全绿**（新增「左键不弹菜单」「观察窗里点会话不切换目标」两条）；再用 m4i 的 jar 直跑 + 浏览器双标签实测：右键 → 出现「在新窗口打开（只读）」✓；左键 → 不弹菜单且会话切到被点的那条 ✓；观察标签在主窗口切到 B 后出现橙色「未活动」✓，切回 A 后消失 ✓。产物：**`desktop\release-m4i`**（setup.exe 218,119,014B @17:21:20、jar 89,142,514B）。

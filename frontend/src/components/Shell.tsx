@@ -108,16 +108,13 @@ export function Shell(props: {
                 <UnstyledButton
                   data-testid="session-item"
                   data-active={s.sessionId === currentId}
-                  onClick={() => setCurrent(s.sessionId)}
-                  onContextMenu={
-                    props.onObserve
-                      ? (e) => {
-                          e.preventDefault();
-                          setMenuFor(s.sessionId);
-                        }
-                      : undefined
-                  }
-                  style={{ padding: '6px 8px', borderRadius: 6, background: s.sessionId === currentId ? 'var(--mantine-color-default-hover)' : undefined }}
+                  onClick={props.readOnly ? undefined : () => setCurrent(s.sessionId)}
+                  style={{
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    cursor: props.readOnly ? 'default' : 'pointer',
+                    background: s.sessionId === currentId ? 'var(--mantine-color-default-hover)' : undefined,
+                  }}
                 >
                   <Text size="sm" truncate>
                     {s.title || '新会话'}
@@ -138,7 +135,7 @@ export function Shell(props: {
                   shadow="md"
                   width={190}
                 >
-                  <Menu.Target>{button}</Menu.Target>
+                  <Menu.ContextMenu>{button}</Menu.ContextMenu>
                   <Menu.Dropdown>
                     <Menu.Item
                       onClick={() => {
