@@ -408,3 +408,16 @@ java.lang.UnsatisfiedLinkError: Failed to create temporary file for
 - 测试：`desktop/test/backend.test.ts` 新增参数顺序断言（11 文件 54 项全绿，tsc 0 错）。
 
 **验证（release-m4g，默认用户 TEMP 启动）**：java 命令行含 `-Djava.io.tmpdir=…\data\userdata\tmp`；`/terminal` 返回 `terminal_ready{shell: pwsh.exe}`，`echo fix-ok` 回显 `fix-ok`；`data\userdata\tmp` 下出现 `jna--…/pty4j-win-x86-64-…` 解压目录。产物：`desktop\release-m4g`（setup.exe 218,117,979B @16:47:48）。
+### 2026-12-14 终端打开一片红：PowerShell 历史文件写在被拦的 %APPDATA%（release-m4h）
+
+m4g 终端能用了，但一打开满屏红：
+
+```
+Error reading or writing history file 'C:\Users\Lenovo\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt': Access to the path '…' is denied.
+```
+
+同一台机器的安全策略拦对用户目录的写入（和 userData、%TEMP% 被拦是同一件事），PSReadLine 默认把历史写 `%APPDATA%` 就每开一个终端报一次。
+
+**修复**：`src/main/java/com/mewcode/terminal/Pty4jFactory.java` 新增 `commandFor(shell)`：pwsh/powershell 启动参数改为 `-NoLogo -NoExit -Command "Set-PSReadLineOption -HistorySavePath '<java.io.tmpdir>\mewcode-ps-history.txt'"`（桌面端已把 `java.io.tmpdir` 固定到安装目录下可写位置）；cmd/unix shell 不变。顺带去掉了 PowerShell 版本横幅。单测 `TerminalSessionTest.powershellGetsWritableHistoryPathAndOtherShellsAreLeftAlone`。
+
+**验证**（m4h 的 jar 直跑，`%TEMP%` 用系统默认）：`terminal_ready` → 提示符直接出现、无红字 → `echo clean-ok` 回显 `clean-ok`，`RED_ERROR_PRESENT=False`。后端 411 项仅 `TerminalSmokeTest` 环境性失败（沙箱里建不了 PTY，和本次改动无关）。产物：**`desktop\release-m4h`**（setup.exe 218,118,862B @16:55:48、jar 89,142,301B）。

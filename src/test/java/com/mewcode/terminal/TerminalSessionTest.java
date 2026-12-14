@@ -179,4 +179,18 @@ class TerminalSessionTest {
                     "Windows 默认 shell 异常：" + shell);
         }
     }
+
+    @Test
+    void powershellGetsWritableHistoryPathAndOtherShellsAreLeftAlone() {
+        String[] pwsh = Pty4jFactory.commandFor("C:\\Program Files\\PowerShell\\7\\pwsh.exe");
+        assertEquals(5, pwsh.length, "pwsh 应带 -NoLogo -NoExit -Command");
+        assertEquals("-NoLogo", pwsh[1]);
+        assertEquals("-NoExit", pwsh[2]);
+        assertEquals("-Command", pwsh[3]);
+        assertTrue(pwsh[4].contains("Set-PSReadLineOption -HistorySavePath"), pwsh[4]);
+        assertTrue(pwsh[4].contains("mewcode-ps-history.txt"), pwsh[4]);
+
+        assertArrayEquals(new String[] {"cmd.exe"}, Pty4jFactory.commandFor("cmd.exe"));
+        assertArrayEquals(new String[] {"/bin/bash"}, Pty4jFactory.commandFor("/bin/bash"));
+    }
 }

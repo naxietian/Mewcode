@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -22,13 +23,34 @@ public final class Pty4jFactory implements PtyFactory {
         env.putIfAbsent("COLORTERM", "truecolor");
 
         PtyProcessBuilder builder = new PtyProcessBuilder()
-                .setCommand(new String[] {shell})
+                .setCommand(commandFor(shell))
                 .setEnvironment(env)
                 .setDirectory(cwd)
                 .setInitialColumns(Math.max(2, cols))
                 .setInitialRows(Math.max(2, rows))
                 .setConsole(false);
         return new Handle(builder.start());
+    }
+
+    /**
+     * PowerShell 默认把历史写在 {@code %APPDATA%\...\PSReadLine\ConsoleHost_history.txt}；
+     * 部分机器的安全软件会拦对用户目录的写入，终端一打开就刷一片红字（Access denied）。
+     * 这里启动时把历史改到 JVM 临时目录（桌面端已固定到安装目录下可写位置），
+     * 并 `-NoLogo` 去掉版本横幅。
+     */
+    static String[] commandFor(String shell) {
+        String name = shell == null ? "" : shell.toLowerCase(Locale.ROOT);
+        if (name.endsWith("pwsh.exe") || name.endsWith("powershell.exe")) {
+            String history = java.nio.file.Paths
+                    .get(System.getProperty("java.io.tmpdir", "."), "mewcode-ps-history.txt")
+                    .toString()
+                    .replace("'", "''");
+            String script = "try { Set-PSReadLineOption -HistorySavePath '"
+                    + history
+                    + "' -ErrorAction Stop } catch { }";
+            return new String[] {shell, "-NoLogo", "-NoExit", "-Command", script};
+        }
+        return new String[] {shell};
     }
 
     private static final class Handle implements PtyProcessHandle {
