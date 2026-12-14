@@ -263,7 +263,11 @@ public class BashTool implements Tool {
         return def;
     }
 
-    /** 泵线程：边读边攒，≥100ms 或 ≥4KB 上报一块；同时把全文攒进 captured 作为最终输出。 */
+    /**
+     * 泵线程：边读边攒，以下任一条件上报一块 ——
+     * 攒到 4KB、距上次上报 ≥100ms、或本块已以换行结尾（按行刷，保证管道里逐行输出的命令能即时显示）。
+     * 同时把全文攒进 captured 作为最终输出。
+     */
     private static void pumpOutput(java.io.InputStream in, StringBuilder captured, ToolOutput.Sink sink) {
         char[] buf = new char[2048];
         StringBuilder batch = new StringBuilder();
@@ -275,7 +279,9 @@ public class BashTool implements Tool {
                 captured.append(text);
                 batch.append(text);
                 long now = System.nanoTime();
-                if (batch.length() >= 4096 || now - lastFlush >= 100_000_000L) {
+                if (batch.length() >= 4096
+                        || batch.charAt(batch.length() - 1) == '\n'
+                        || now - lastFlush >= 100_000_000L) {
                     flushChunk(batch, sink);
                     lastFlush = now;
                 }
