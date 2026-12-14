@@ -40,7 +40,26 @@ jobs:
         run: .\gradlew.bat shadowJar --no-daemon
 
       - name: 后端测试
-        run: .\gradlew.bat test --no-daemon
+        shell: pwsh
+        run: |
+          .\gradlew.bat test --no-daemon --console=plain
+          $code = $LASTEXITCODE
+          if ($code -eq 0) { exit 0 }
+
+          # 失败时把 JUnit XML 的用例名和断言消息转成 annotation：
+          # 公开仓库的 Actions 日志下载要 admin 权限，annotation 匿名可读，
+          # 这样看失败原因不用登录也能看到。
+          Get-ChildItem build\test-results\test\*.xml -ErrorAction SilentlyContinue | ForEach-Object {
+            [xml]$doc = Get-Content $_.FullName
+            foreach ($case in $doc.testsuite.testcase) {
+              if ($case.failure) {
+                $msg = ("$($case.failure.message)" -replace '\s+', ' ').Trim()
+                if ($msg.Length -gt 400) { $msg = $msg.Substring(0, 400) }
+                Write-Output "::error title=$($case.classname).$($case.name)::$msg"
+              }
+            }
+          }
+          exit $code
 
       - name: 安装桌面依赖
         working-directory: desktop
