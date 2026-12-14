@@ -114,6 +114,8 @@ public class RemoteServer {
     private String sessionId;
     private FileHistory fileHistory;
     private PermissionChecker permChecker;
+    /** 进入计划模式前的权限模式，ExitPlanMode 成功后恢复；远程模式此前从不落这个账，/plan 会永久困住会话。 */
+    private PermissionMode prePlanMode = PermissionMode.DEFAULT;
 
     // ── 流式状态 ──────────────────────────────────────────────────────
     private volatile boolean streaming;
@@ -489,6 +491,14 @@ public class RemoteServer {
         var exitPlanTool = new com.mewcode.tool.impl.ExitPlanModeTool();
         exitPlanTool.setIsPlanMode(() -> permChecker != null && permChecker.getMode() == PermissionMode.PLAN);
         exitPlanTool.setPlanExists(() -> PlanFile.planExists());
+        exitPlanTool.setOnExit(() -> {
+            if (permChecker != null) {
+                permChecker.setMode(prePlanMode);
+            }
+            broadcast(Map.of("type", "mode", "data", Map.of("mode", "default")));
+            broadcast(Map.of("type", "system", "data",
+                    Map.of("message", "已退出计划模式，可以开始执行；如需重新规划，输入 /plan。")));
+        });
         registry.register(exitPlanTool);
 
         // AskUser 工具：Remote 模式通过事件队列桥接到 WebSocket
@@ -913,8 +923,13 @@ public class RemoteServer {
             return;
         }
         String workDir = System.getProperty("user.dir");
+        if (permChecker.getMode() != PermissionMode.PLAN) {
+            prePlanMode = permChecker.getMode();
+        }
         permChecker.setMode(PermissionMode.PLAN);
         String planPath = PlanFile.getOrCreatePlanPath(workDir);
+        permChecker.setPlanFilePath(planPath);
+        broadcast(Map.of("type", "mode", "data", Map.of("mode", "plan")));
         broadcast(Map.of("type", "system", "data",
                 Map.of("message", "Entered Plan mode. Plan file: " + planPath
                         + "\nExplore the codebase and design your approach.")));

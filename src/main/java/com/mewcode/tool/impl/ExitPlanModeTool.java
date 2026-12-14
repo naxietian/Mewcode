@@ -20,6 +20,7 @@ public class ExitPlanModeTool implements Tool {
 
     private BooleanSupplier isPlanMode;
     private BooleanSupplier planExists;
+    private Runnable onExit;
 
     public void setIsPlanMode(BooleanSupplier isPlanMode) {
         this.isPlanMode = isPlanMode;
@@ -27,6 +28,11 @@ public class ExitPlanModeTool implements Tool {
 
     public void setPlanExists(BooleanSupplier planExists) {
         this.planExists = planExists;
+    }
+
+    /** 真正切换到普通模式的回调：远程模式下由 RemoteServer 改权限模式并广播状态。 */
+    public void setOnExit(Runnable onExit) {
+        this.onExit = onExit;
     }
 
     @Override
@@ -65,8 +71,13 @@ public class ExitPlanModeTool implements Tool {
         }
         if (planExists != null && !planExists.getAsBoolean()) {
             return new ToolResult(
-                    "No plan file found. Please write your plan to the plan file before calling ExitPlanMode.",
+                    "No plan file found. Write the plan with WriteFile to the plan path shown in "
+                            + "the plan-mode reminder (under .mewcode/plans/) — that write does not "
+                            + "need approval — then call ExitPlanMode again.",
                     true);
+        }
+        if (onExit != null) {
+            onExit.run();
         }
         return new ToolResult(
                 "Plan mode will be exited after this turn. "

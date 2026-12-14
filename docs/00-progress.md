@@ -349,3 +349,20 @@
 - **补右键菜单**：用户要求「侧栏会话右键要有『在新窗口打开』入口」。`Shell.tsx` 会话项改为 Mantine `Menu` 包裹（`@mantine/core ^9`，受控 `opened`/`onChange`，`position="right-start"`、`withinPortal`）：右键 `preventDefault` 后弹菜单，点「在新窗口打开（只读）」才调 `onObserve`；无 `onObserve`（观察窗自身）时退回普通按钮不挂菜单。`Shell.test.tsx` 原「右键即触发」用例改为「右键只弹菜单、点菜单项才触发」，并断言右键前菜单项不存在。
 - **验证**：前端 `npx tsc --noEmit` 0 错、`npx vitest run` **23 文件 121 项**全绿；`npm run build` 产物新字符串「在新窗口打开（只读）」确认进了 `frontend/dist`；`gradlew shadowJar` 重打 jar 89,139,770B @14:27:59，解压核验 `web/assets/index-*.js` 含该字符串（前端 bundle 经 `build.gradle.kts:66 from("frontend/dist") into("web")` 进 jar，所以改界面必须重打 jar，不是只打 asar）。
 - **再次 EBUSY**：`release-m4b` 的 `app.asar` 被一个看不见的句柄占着（`Rename-Item` 也报 being used by another process，进程表里没有 mewcode/java 持有点），按既定经验直接换新输出目录 **`desktop\release-m4c`** 打包成功，不再在旧目录上纠缠。
+
+### 2026-12-14 `/plan` 卡死修复；release-m4d
+
+用户复验 B5 时报「输入 `/plan` 没反应呀，直接卡死了」：assistant 说计划文件写入被拒，随后两张 `ExitPlanMode` 卡——一张失败、一张永远「执行中」。查会话 jsonl（`20261214-111228-dd72`）后确认是三个后端 bug + 一个前端 bug 叠在一起：
+
+1. **写计划文件误弹审批**（`PermissionChecker.java` Layer 0）：计划模式豁免原来只判 `path.contains(".mewcode/plans/")`，Windows 传来的是反斜杠路径，永不匹配 → 落到 `WRITE` 审批；用户拒绝后计划文件为空，后面必然失败。改为 `isPlanFilePath()`：分隔符归一化后匹配计划目录，或与当前 `planFilePath` 忽略大小写相等。
+2. **ExitPlanMode 失败也结束回合**（`Agent.java`）：原来只要本轮出现 `ExitPlanMode` 调用就 `TurnComplete + LoopComplete + break`，模型拿到 "No plan file found" 也只能闭嘴。改为仅在对应 `tool_result` `isError=false` 时才 break，失败则继续循环让模型补齐计划；错误文案同时告诉模型「用 WriteFile 写计划文件不需要审批，然后再调 ExitPlanMode」。
+3. **远程模式从不退出计划模式**（`RemoteServer.java`）：`handlePlan` 只 `setMode(PLAN)`，全仓库远程路径没有恢复点。新增 `prePlanMode` 记账 + `ExitPlanModeTool.setOnExit(...)`：成功后恢复原模式、广播 `{"type":"mode","data":{"mode":"default"}}`；进入计划模式时同样广播 `mode=plan`，前端据此在输入框上方显示「计划模式（只读）」徽章。
+4. **前端重复工具卡**（`reduce.ts`）：`updateTool` 只补第一块、`tool_use` 无条件 push，重放/重连产生的重复事件会留下永远转圈的第二张卡。改为 `tool_use` 幂等、补丁应用到所有同 `toolId` 块。协议文档 `03-.../events.md` 3.2 补 `mode` 事件。
+
+**验证**：
+- 后端 `gradlew test`：410 项中 1 项失败——`TerminalSmokeTest` 报 `Couldn't create PTY / Error starting winpty: agent died`（环境性：从本工具的受限控制台起不了 PTY；隔离复跑仍失败，与本轮改动无关，普通终端里跑应恢复）。新增 `PermissionCheckerTest.planModeAllowsWindowsBackslashPlanPath`、`ExitPlanModeToolTest`（2 项）全过。
+- 前端 `tsc --noEmit` 0 错、`vitest run` **23 文件 122 项**绿（新增「重复 tool_use 不追加第二张卡」）。
+- 重新 `npm run build` → `gradlew shadowJar`：jar 89,140,687B @15:34:25，解压核验 `web/assets/index-*.js` 同时含「计划模式（只读）」和「在新窗口打开（只读）」。
+- 打包到 **`desktop\release-m4d`**（EBUSY 老规矩：先确认无 mewcode/java 进程、换新输出目录）：`mewcode-0.1.0-setup.exe` 218,116,291B @15:34:56、`win-unpacked\mewcode.exe` 210,124,288B、`app.asar` 77,739B、`mewcode.jar` 89,140,687B。
+- 端到端（打包版 `启动-mewcode.cmd`，后端端口 42353，`POST /sessions` 建新会话 → `POST /messages {content:"/plan …"}`）：事件流 `mode=plan` → `WriteFile` 计划文件成功（**`permission_request=0`**，计划 778B）→ `ExitPlanMode` 结果 `isError=false` → `mode=default`；`LoopComplete turns=2 4.6s`。同一 toolId 的 `tool_use` 在事件流里确实连发两次（seq 59/60），前端幂等补丁正是为它准备的。
+- `release-latest` 里的旧 asar 仍被一个不显示的句柄占着（无法覆盖更新），`release-m4`/`m4b`/`m4c` 保留作对照；**当前可复验产物：`desktop\release-m4d`**。

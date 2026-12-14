@@ -132,6 +132,18 @@ class PermissionCheckerTest {
         assertNotEquals(PermissionMode.Decision.DENY, ordinary.decision());
     }
 
+    @Test
+    void planModeAllowsWindowsBackslashPlanPath(@TempDir Path tmpDir) {
+        PermissionChecker checker = new PermissionChecker(PermissionMode.PLAN, tmpDir);
+        checker.setPlanFilePath(tmpDir.resolve(".mewcode").resolve("plans").resolve("win-1214.md").toString());
+        // Windows 上模型拿到的是反斜杠路径；早先只匹配 ".mewcode/plans/" 导致写计划弹审批，
+        // 用户一拒绝计划就是空的，ExitPlanMode 随即失败——m09643「/plan 卡死」的起点。
+        String windowsStyle = tmpDir.toAbsolutePath() + "\\.mewcode\\plans\\win-1214.md";
+        var result = checker.check(WRITE_TOOL, Map.of("file_path", windowsStyle, "content", "# plan"));
+        assertEquals(PermissionMode.Decision.ALLOW, result.decision(),
+                "反斜杠计划路径在计划模式必须直接放行，不能弹审批");
+    }
+
     /** 写好项目级和本地级两份规则文件，用于验证跨文件合并 */
     private static PermissionChecker checkerWithTiers(
             Path tmpDir, String projectRules, String localRules) throws IOException {

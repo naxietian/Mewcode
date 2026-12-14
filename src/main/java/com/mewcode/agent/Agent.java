@@ -501,9 +501,12 @@ public class Agent {
                 }
             }
 
-            boolean exitPlanCalled = toolCalls.stream()
-                    .anyMatch(tc -> "ExitPlanMode".equals(tc.toolName));
-            if (exitPlanCalled) {
+            // 只有 ExitPlanMode 真正成功才结束回合：失败时（比如计划文件还没写）必须继续循环，
+            // 让模型补齐计划再退出。早先看"调用过"就 break，模型拿到错误也只能结束，用户永久卡在计划模式。
+            boolean exitPlanSucceeded = results.stream().anyMatch(r -> !r.isError()
+                    && toolCalls.stream().anyMatch(tc -> "ExitPlanMode".equals(tc.toolName)
+                    && tc.toolId().equals(r.toolId())));
+            if (exitPlanSucceeded) {
                 putSafe(queue, new AgentEvent.TurnComplete(iteration));
                 putSafe(queue, new AgentEvent.LoopComplete(iteration));
                 loopCompleted = true;

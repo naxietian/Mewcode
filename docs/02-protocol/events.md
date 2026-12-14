@@ -79,6 +79,7 @@
 | `approval_cancelled` | `id`, `reason` | 审批被中断取消 | F11/F12 |
 | `context_usage` | `inputTokens`, `maxContext`, `percent` | 上下文占比（与 `usage` 合并或并存，待定） | F15 |
 | `todo_update` | `items[{id, content, status(pending/in_progress/completed), priority?}]` | 待办整表更新（每次都是完整列表，不是增量） | spec-m4 B2 |
+| `mode` | `mode`(`plan`/`default`) | 计划模式进入/退出通知；前端据此显示「计划模式（只读）」徽章。重放不含该事件，刷新后按默认处理 | spec-m4 B5 |
 
 ### 3.3 预留（v1 不下发，前端须忽略）
 

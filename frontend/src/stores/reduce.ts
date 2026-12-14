@@ -90,12 +90,19 @@ function appendText(state: StreamState, kind: 'assistant' | 'thinking', text: st
 }
 
 function updateTool(state: StreamState, toolId: string, patch: Partial<Block>): StreamState {
-  const idx = state.blocks.findIndex((x) => x.kind === 'tool' && x.toolId === toolId);
-  if (idx === -1) {
+  // 同一个 toolId 可能因为历史重放/重连出现多块（旧实现只补第一块，其余永远"执行中"），
+  // 这里把补丁应用到所有同 id 的块，保证不会留下转圈的第二张卡。
+  let found = false;
+  const blocks = state.blocks.map((b) => {
+    if (b.kind === 'tool' && b.toolId === toolId) {
+      found = true;
+      return { ...b, ...patch };
+    }
+    return b;
+  });
+  if (!found) {
     return push(state, { kind: 'tool', toolId, ...patch });
   }
-  const blocks = state.blocks.slice();
-  blocks[idx] = { ...blocks[idx], ...patch };
   return { ...state, blocks };
 }
 
@@ -115,9 +122,8 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
     case 'pong':
       return state;
     case 'tool_use':
-      return push(state, {
-        kind: 'tool',
-        toolId: String(d.toolId ?? ''),
+      // 幂等：重复的 tool_use（重放/重连）只更新已有块，不追加第二张卡。
+      return updateTool(state, String(d.toolId ?? ''), {
         toolName: String(d.toolName ?? ''),
         args: d.args,
       });

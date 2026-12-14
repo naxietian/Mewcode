@@ -164,7 +164,7 @@ public class PermissionChecker {
             }
             if ("WriteFile".equals(toolName) || "EditFile".equals(toolName)) {
                 String path = stringArg(args, "file_path", "");
-                if (path.contains(".mewcode/plans/")) {
+                if (isPlanFilePath(path)) {
                     return CheckResult.allow();
                 }
             }
@@ -451,6 +451,20 @@ public class PermissionChecker {
         } catch (Exception ignored) {
         }
         return false;
+    }
+
+    /**
+     * 计划模式下的计划文件豁免。Windows 传进来的路径是
+     * {@code D:\…\.mewcode\plans\xxx.md}，早先只按正斜杠 {@code .mewcode/plans/} 判断，
+     * 结果每次写计划文件都落进"需要审批"，用户一拒绝，计划就是空的、ExitPlanMode 也退不出去。
+     * 这里先把分隔符归一化，命中计划目录或当前计划文件绝对路径都放行。
+     */
+    private boolean isPlanFilePath(String pathStr) {
+        if (pathStr == null || pathStr.isBlank()) return false;
+        String norm = pathStr.replace('\\', '/');
+        if (norm.contains(".mewcode/plans/")) return true;
+        return planFilePath != null && !planFilePath.isBlank()
+                && norm.equalsIgnoreCase(planFilePath.replace('\\', '/'));
     }
 
     private boolean isPathAllowed(String pathStr) {

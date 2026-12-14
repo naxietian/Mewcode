@@ -29,6 +29,7 @@ export type EventType =
   | 'command_error'
   | 'resync_required'
   | 'todo_update'
+  | 'mode'
   | 'pong';
 
 /** 待办条目（events.md v1.1 `todo_update.items[]`）。 */

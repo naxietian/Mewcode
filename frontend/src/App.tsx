@@ -57,6 +57,8 @@ export default function App() {
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  /** 计划模式徽章：/plan 进入时后端广播 mode=plan，ExitPlanMode 成功后广播 mode=default。 */
+  const [planActive, setPlanActive] = useState(false);
 
   const currentId = useSessionStore((s) => s.currentId);
   const sessions = useSessionStore((s) => s.sessions);
@@ -144,6 +146,10 @@ export default function App() {
         if (env.type === 'usage') {
           const u = env.data as { inputTokens?: number; outputTokens?: number };
           setUsage({ input: u.inputTokens ?? 0, output: u.outputTokens ?? 0 });
+          return;
+        }
+        if (env.type === 'mode') {
+          setPlanActive((env.data as { mode?: string } | null)?.mode === 'plan');
           return;
         }
         if (env.type === 'stream_text') setPhase('streaming');
@@ -449,13 +455,20 @@ export default function App() {
                   只读观察：不能发送消息、审批或回答提问
                 </Text>
               ) : (
-                <Composer
+                <>
+                  {planActive && (
+                    <Text size="xs" c="blue" data-testid="plan-mode-hint" px="md" py={4}>
+                      计划模式（只读）：只读探索、可写计划文件；让模型调用 ExitPlanMode 结束，或输入 /plan 重新规划
+                    </Text>
+                  )}
+                  <Composer
                   onSend={handleSend}
                   onStop={handleStop}
                   streaming={phase === 'streaming'}
                   commands={commands}
                   disabled={!currentId}
-                />
+                  />
+                </>
               )}
             </>
           }

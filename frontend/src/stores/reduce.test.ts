@@ -39,6 +39,23 @@ describe('reduceEvent（事件 → 时间线块）', () => {
     expect(s.blocks[1]).toMatchObject({ kind: 'tool', toolId: 't2' });
   });
 
+  it('重复的 tool_use 不追加第二张卡（m09643 双 ExitPlanMode 卡）', () => {
+    let s = b([]);
+    s = reduceEvent(s, ev('tool_use', { toolId: 't1', toolName: 'ExitPlanMode', args: {} }, 1));
+    s = reduceEvent(s, ev('tool_use', { toolId: 't1', toolName: 'ExitPlanMode', args: {} }, 2));
+    expect(s.blocks).toHaveLength(1);
+    s = reduceEvent(
+      s,
+      ev('tool_result', { toolId: 't1', toolName: 'ExitPlanMode', output: 'No plan file found.', isError: true }, 3),
+    );
+    expect(s.blocks[0]).toMatchObject({
+      kind: 'tool',
+      toolId: 't1',
+      isError: true,
+      output: 'No plan file found.',
+    });
+  });
+
   it('tool_output_chunk 追加到流式输出，tool_result 到达后落终态', () => {
     let s = b([]);
     s = reduceEvent(s, ev('tool_use', { toolId: 't1', toolName: 'Bash', args: {} }));
