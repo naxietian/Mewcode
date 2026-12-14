@@ -733,6 +733,9 @@ public class RemoteServer {
 
         // 斜杠命令处理
         if (content.startsWith("/")) {
+            // 命令也回显成用户气泡：否则命令报错（Unknown command）后，用户看不到自己刚发的那句话，
+            // 界面只剩一条红字，像是消息被吞了。
+            publish("replay_user", Map.of("text", content));
             handleSlashCommand(content);
             return;
         }
@@ -789,6 +792,26 @@ public class RemoteServer {
             if (name.isEmpty()) return;
 
             var cmd = cmdRegistry.find(name);
+            if (cmd.isEmpty()) {
+                // 容错：`/plan更新一下清单` 这种命令名后不跟空格、直接接中文的情况，
+                // 按最长前缀匹配到命令，把剩下的当参数（只接受非 ASCII 字母接续，避免误判 /planx）。
+                String prefix = cmdRegistry.listAll().stream()
+                        .flatMap(c -> java.util.stream.Stream.concat(
+                                java.util.stream.Stream.of(c.name()),
+                                java.util.Arrays.stream(c.aliases())))
+                        .filter(n -> trimmed.length() > n.length() && trimmed.startsWith(n))
+                        .filter(n -> {
+                            char next = trimmed.charAt(n.length());
+                            return !((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z'));
+                        })
+                        .max(java.util.Comparator.comparingInt(String::length))
+                        .orElse(null);
+                if (prefix != null) {
+                    name = prefix;
+                    args = trimmed.substring(prefix.length()).strip();
+                    cmd = cmdRegistry.find(name);
+                }
+            }
             if (cmd.isEmpty()) {
                 broadcast(Map.of("type", "error", "data",
                         Map.of("message", "Unknown command: /" + name + " -- type /help to see available commands")));

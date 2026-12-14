@@ -366,3 +366,19 @@
 - 打包到 **`desktop\release-m4d`**（EBUSY 老规矩：先确认无 mewcode/java 进程、换新输出目录）：`mewcode-0.1.0-setup.exe` 218,116,291B @15:34:56、`win-unpacked\mewcode.exe` 210,124,288B、`app.asar` 77,739B、`mewcode.jar` 89,140,687B。
 - 端到端（打包版 `启动-mewcode.cmd`，后端端口 42353，`POST /sessions` 建新会话 → `POST /messages {content:"/plan …"}`）：事件流 `mode=plan` → `WriteFile` 计划文件成功（**`permission_request=0`**，计划 778B）→ `ExitPlanMode` 结果 `isError=false` → `mode=default`；`LoopComplete turns=2 4.6s`。同一 toolId 的 `tool_use` 在事件流里确实连发两次（seq 59/60），前端幂等补丁正是为它准备的。
 - `release-latest` 里的旧 asar 仍被一个不显示的句柄占着（无法覆盖更新），`release-m4`/`m4b`/`m4c` 保留作对照；**当前可复验产物：`desktop\release-m4d`**。
+
+### 2026-12-14 命令回显与 /plan 无空格（release-m4e）
+
+用户复验 B1–B5 **全部通过**，同时报两个小问题：`/plan` 后面必须打空格，`/plan更新一下清单，标记第二项完成` 直接报红 Unknown command；更要紧的是报红之后**下一条用户消息不再显示成气泡**（只剩思考块），用户要求"报红下继续显示 user 对话信息别吞了"。
+
+根因在 `RemoteServer.handleUserMessage`：以 `/` 开头的输入直接转给 `handleSlashCommand` 后 `return`，**命令分支从不 publish `replay_user`**（普通消息有），所以命令本身、以及报错那条都不会渲染成用户气泡；前端只认 `replay_user`，于是看起来"被吞"。修复：
+
+- 命令分支之前统一 `publish("replay_user", Map.of("text", content))`，命令输入同样显示为用户气泡（含报错那条）。
+- `handleSlashCommand` 未知命令时做**最长前缀回退**：在 `cmdRegistry.listAll()` 的 name + aliases 里找输入的最长前缀，前缀后若是中文/数字/空白就当作参数（`/plan更新…` → `/plan` + `更新…`），命中则执行；只有真找不到才报 Unknown command。注意 `Command.aliases()` 返回 `String[]`，要用 `java.util.Arrays.stream`。
+
+**验证**（打包版 release-m4e，端口 24033）：
+
+- `/plan更新一下清单，标记第二项完成` → `replay_user` → `mode{plan}` → `system{Entered Plan mode…}`，无 error。
+- `/xyz 测试未知命令` 后再发 `你好` → `replay_user{/xyz…}` → `error{Unknown command…}` → `command_done` → `replay_user{你好}` → `loop_complete`，下一条不再被吞。
+- 打包前 `gradlew shadowJar -x test` 成功，jar 89,141,266B @15:55:39；产物在 **`desktop\release-m4e`**（setup.exe 218,117,261B @15:56:37）。打包仍按老规矩：先停 mewcode/java 进程，再换新输出目录。
+- 计划模式下 Bash 仍会弹审批（Plan 模式对 COMMAND 走 ASK，符合设计）；测试会话因等我回答 `ask_user` 一直占着全局 `streaming`，收尾时重启应用即恢复。
