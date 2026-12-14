@@ -57,4 +57,31 @@ class FileHistoryPersistenceTest {
         var reopened = new FileHistory(tempDir.toString(), "s3");
         assertEquals(1, reopened.size());
     }
+
+    @Test
+    void rewindWithPersistenceDisabledIsSafeNoOp(@TempDir Path tempDir) throws Exception {
+        Path f = tempDir.resolve("safe.txt");
+        Files.writeString(f, "original");
+        var fh = new FileHistory(null, null);
+        fh.trackEdit(f.toString());
+        fh.makeSnapshot(0, 1, "test");
+
+        // rewind 不应抛异常，不应修改文件，不应删除文件
+        List<String> changed = fh.rewind(0);
+        assertTrue(changed.isEmpty());
+        assertTrue(Files.exists(f));
+        assertEquals("original", Files.readString(f));
+    }
+
+    @Test
+    void discardAfterUnknownIdDoesNotLowerNextId(@TempDir Path tempDir) throws Exception {
+        var fh = new FileHistory(tempDir.toString(), "s4");
+        fh.makeSnapshot(1, 2, "a");  // id=0
+        fh.makeSnapshot(2, 4, "b");  // id=1
+        fh.discardAfter(99);          // 不存在的 id
+
+        // nextId 不应被降到 100 以下；下一个快照应得到 id=100（因为 maxRemaining=1, id+1=100 → max=100）
+        var snap = fh.makeSnapshot(3, 6, "c");
+        assertEquals(100L, snap.id());
+    }
 }

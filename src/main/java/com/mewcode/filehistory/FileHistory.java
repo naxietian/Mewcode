@@ -218,7 +218,12 @@ public class FileHistory {
     /** 丢弃 id 之后（不含）的所有快照，内存和文件同步更新。 */
     public synchronized void discardAfter(long id) {
         snapshots.removeIf(s -> s.id() > id);
-        nextId = id + 1;
+        // 防止不存在的 id 将 nextId 降到已有快照 id 之下，导致后续 id 复用
+        long maxRemaining = -1;
+        for (Snapshot s : snapshots) {
+            if (s.id() > maxRemaining) maxRemaining = s.id();
+        }
+        nextId = Math.max(id + 1, maxRemaining + 1);
         persist();
     }
 
@@ -237,6 +242,8 @@ public class FileHistory {
 
     /** 按位置回滚（TUI 用），内部委托给对应快照的稳定 id。 */
     public synchronized List<String> rewind(int snapshotIndex) {
+        // 持久化未启用时不做任何文件操作，安全空返回
+        if (!persistenceEnabled) return List.of();
         if (snapshotIndex < 0 || snapshotIndex >= snapshots.size()) {
             return List.of();
         }
@@ -250,7 +257,6 @@ public class FileHistory {
 
             try {
                 // 通过 sessionDir + backupName 定位备份文件
-                if (sessionDir == null) throw new IOException("持久化未启用");
                 byte[] backupData = Files.readAllBytes(sessionDir.resolve(backup.backupName()));
                 byte[] currentData = new byte[0];
                 try {
