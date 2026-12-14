@@ -1,5 +1,7 @@
 package com.mewcode.filehistory;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.io.IOException;
 import java.nio.file.*;
 import java.security.MessageDigest;
@@ -9,26 +11,106 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 public class FileHistory {
 
-    public record Backup(String backupPath, int version, Instant time) {}
+    /** 备份记录：backupName 是相对 sessionDir 的文件名（如 3f2a...@v1），version 是版本号。 */
+    public record Backup(String backupName, int version) {}
 
+    /** 快照（内存 API）：稳定 id、消息索引、记录数、用户文本、备份映射、时间戳。 */
     public record Snapshot(
+            long id,
             int messageIndex,
+            int recordCount,
             String userText,
             Map<String, Backup> backups,
             Instant timestamp
     ) {}
 
+    /**
+     * 磁盘序列化行：与 Snapshot 一一对应，但 ts 用 epoch-millis long 表示，
+     * 避免依赖 jackson-datatype-jsr310。仅用于 JSONL 读写，不暴露给外部。
+     */
+    private record SnapshotRow(
+            long id,
+            int messageIndex,
+            int recordCount,
+            String userText,
+            Map<String, Backup> backups,
+            long ts
+    ) {
+        static SnapshotRow fromSnapshot(Snapshot s) {
+            return new SnapshotRow(
+                    s.id(), s.messageIndex(), s.recordCount(), s.userText(),
+                    s.backups(), s.timestamp().toEpochMilli());
+        }
+
+        Snapshot toSnapshot() {
+            return new Snapshot(id, messageIndex, recordCount, userText, backups, Instant.ofEpochMilli(ts));
+        }
+    }
+
     private static final int MAX_SNAPSHOTS = 100;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final Path sessionDir;
+    private final Path snapshotsFile;
+    private final boolean persistenceEnabled;
     private final Map<String, Integer> trackedFiles = new LinkedHashMap<>();
     private final List<Snapshot> snapshots = new CopyOnWriteArrayList<>();
+    private long nextId;
 
     public FileHistory(String baseDir, String sessionId) {
+        // baseDir/sessionId 为空时禁用持久化（测试、一次性调用场景）
+        if (baseDir == null || baseDir.isBlank() || sessionId == null || sessionId.isBlank()) {
+            this.sessionDir = null;
+            this.snapshotsFile = null;
+            this.persistenceEnabled = false;
+            this.nextId = 0;
+            return;
+        }
         this.sessionDir = Path.of(baseDir, ".mewcode", "file-history", sessionId);
+        this.snapshotsFile = sessionDir.resolve("snapshots.jsonl");
+        this.persistenceEnabled = true;
         try {
             Files.createDirectories(sessionDir);
         } catch (IOException ignored) {}
+
+        // 从磁盘加载已有快照，恢复 nextId 和 trackedFiles
+        loadSnapshots();
+    }
+
+    /** 从 snapshots.jsonl 逐行加载快照（通过 SnapshotRow 中转），坏行跳过；用最新快照的 backups 重建 trackedFiles。 */
+    private void loadSnapshots() {
+        if (!persistenceEnabled || !Files.exists(snapshotsFile)) {
+            nextId = 0;
+            return;
+        }
+        long maxId = -1;
+        Snapshot latest = null;
+        try (var lines = Files.lines(snapshotsFile)) {
+            for (String line : lines.toList()) {
+                if (line.isBlank()) continue;
+                try {
+                    SnapshotRow row = MAPPER.readValue(line, SnapshotRow.class);
+                    Snapshot s = row.toSnapshot();
+                    snapshots.add(s);
+                    if (s.id() > maxId) {
+                        maxId = s.id();
+                        latest = s;
+                    }
+                } catch (Exception ignored) {
+                    // 坏行跳过，不影响其他快照
+                }
+            }
+        } catch (IOException ignored) {
+            // 读取失败则当作无历史
+        }
+        nextId = maxId + 1;
+
+        // 用最新快照的 backups 重建 trackedFiles，避免重启后版本从 @v1 重来覆盖旧备份
+        if (latest != null) {
+            for (var entry : latest.backups().entrySet()) {
+                trackedFiles.put(entry.getKey(), entry.getValue().version());
+            }
+        }
     }
 
     private String backupName(String filePath, int version) {
@@ -55,41 +137,94 @@ public class FileHistory {
         int ver = trackedFiles.getOrDefault(key, 0);
         int newVer = ver + 1;
 
-        try {
-            byte[] data = Files.readAllBytes(absPath);
-            Path bp = sessionDir.resolve(backupName(key, newVer));
-            Files.write(bp, data);
-        } catch (IOException ignored) {
-            // File doesn't exist yet (new file) — no backup, but still track
+        if (persistenceEnabled) {
+            try {
+                byte[] data = Files.readAllBytes(absPath);
+                Path bp = sessionDir.resolve(backupName(key, newVer));
+                Files.write(bp, data);
+            } catch (IOException ignored) {
+                // 文件尚不存在（新建文件）—— 不备份，但仍追踪
+            }
         }
 
         trackedFiles.put(key, newVer);
     }
 
-    public synchronized void makeSnapshot(int msgIndex, String userText) {
+    /**
+     * 创建快照并持久化。返回新创建的快照（含稳定 id）。
+     *
+     * @param messageIndex 当前消息在对话中的索引
+     * @param recordCount  当前会话记录总数
+     * @param userText     触发此快照的用户消息文本
+     */
+    public synchronized Snapshot makeSnapshot(int messageIndex, int recordCount, String userText) {
         var backups = new LinkedHashMap<String, Backup>();
         for (var entry : trackedFiles.entrySet()) {
             String path = entry.getKey();
             int ver = entry.getValue();
             String bpName = backupName(path, ver);
-            Path bp = sessionDir.resolve(bpName);
 
-            // If backup file missing (new file created in this turn), backup current state
-            if (!Files.exists(bp)) {
-                try {
-                    byte[] data = Files.readAllBytes(Path.of(path));
-                    Files.write(bp, data);
-                } catch (IOException ignored) {}
+            if (persistenceEnabled) {
+                Path bp = sessionDir.resolve(bpName);
+                // 如果备份文件缺失（本轮新建的文件），备份当前状态
+                if (!Files.exists(bp)) {
+                    try {
+                        byte[] data = Files.readAllBytes(Path.of(path));
+                        Files.write(bp, data);
+                    } catch (IOException ignored) {}
+                }
             }
 
-            backups.put(path, new Backup(bp.toString(), ver, Instant.now()));
+            backups.put(path, new Backup(bpName, ver));
         }
 
-        snapshots.add(new Snapshot(msgIndex, userText, backups, Instant.now()));
+        Snapshot snap = new Snapshot(nextId++, messageIndex, recordCount, userText, backups, Instant.now());
+        snapshots.add(snap);
 
         while (snapshots.size() > MAX_SNAPSHOTS) {
             snapshots.removeFirst();
         }
+
+        persist();
+        return snap;
+    }
+
+    /** 兼容旧接口：TUI 使用 makeSnapshot(msgIndex, userText)，recordCount 默认 0。 */
+    public synchronized void makeSnapshot(int msgIndex, String userText) {
+        makeSnapshot(msgIndex, 0, userText);
+    }
+
+    /** 按稳定 id 查找快照，不存在返回 null。 */
+    public Snapshot findSnapshot(long id) {
+        for (Snapshot s : snapshots) {
+            if (s.id() == id) return s;
+        }
+        return null;
+    }
+
+    /** 按稳定 id 回滚文件到指定快照状态。不存在返回空列表。 */
+    public synchronized List<String> rewind(long id) {
+        int index = -1;
+        for (int i = 0; i < snapshots.size(); i++) {
+            if (snapshots.get(i).id() == id) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) return List.of();
+        return rewind(index);
+    }
+
+    /** 丢弃 id 之后（不含）的所有快照，内存和文件同步更新。 */
+    public synchronized void discardAfter(long id) {
+        snapshots.removeIf(s -> s.id() > id);
+        nextId = id + 1;
+        persist();
+    }
+
+    /** 当前快照数量。 */
+    public int size() {
+        return snapshots.size();
     }
 
     public List<Snapshot> getSnapshots() {
@@ -100,6 +235,7 @@ public class FileHistory {
         return !snapshots.isEmpty();
     }
 
+    /** 按位置回滚（TUI 用），内部委托给对应快照的稳定 id。 */
     public synchronized List<String> rewind(int snapshotIndex) {
         if (snapshotIndex < 0 || snapshotIndex >= snapshots.size()) {
             return List.of();
@@ -113,7 +249,9 @@ public class FileHistory {
             Backup backup = entry.getValue();
 
             try {
-                byte[] backupData = Files.readAllBytes(Path.of(backup.backupPath()));
+                // 通过 sessionDir + backupName 定位备份文件
+                if (sessionDir == null) throw new IOException("持久化未启用");
+                byte[] backupData = Files.readAllBytes(sessionDir.resolve(backup.backupName()));
                 byte[] currentData = new byte[0];
                 try {
                     currentData = Files.readAllBytes(Path.of(filePath));
@@ -125,7 +263,7 @@ public class FileHistory {
                     changed.add(filePath);
                 }
             } catch (IOException e) {
-                // Backup missing → file didn't exist at that point
+                // 备份缺失 → 该时间点文件不存在
                 try {
                     if (Files.exists(Path.of(filePath))) {
                         Files.delete(Path.of(filePath));
@@ -150,16 +288,37 @@ public class FileHistory {
             trackedFiles.remove(filePath);
         }
 
-        // Truncate snapshots after target
+        // 截断目标之后的快照
         while (snapshots.size() > snapshotIndex + 1) {
             snapshots.removeLast();
         }
 
-        // Reset tracked versions
+        // 重置追踪版本
         for (var entry : target.backups().entrySet()) {
             trackedFiles.put(entry.getKey(), entry.getValue().version());
         }
 
+        persist();
         return changed;
+    }
+
+    /**
+     * 将当前快照列表原子写入 snapshots.jsonl（通过 SnapshotRow 中转），异常静默（best-effort）。
+     * Jackson 映射错误由构造保证不可能发生（SnapshotRow 只含基本类型 + Map<String,Backup>）。
+     */
+    private void persist() {
+        if (!persistenceEnabled) return;
+        try {
+            Path tmp = snapshotsFile.resolveSibling("snapshots.jsonl.tmp");
+            var sb = new StringBuilder();
+            for (Snapshot s : snapshots) {
+                sb.append(MAPPER.writeValueAsString(SnapshotRow.fromSnapshot(s))).append('\n');
+            }
+            Files.writeString(tmp, sb.toString());
+            Files.move(tmp, snapshotsFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception ignored) {
+            // best-effort：IO 失败不影响内存中的快照功能；
+            // Jackson 映射错误由 SnapshotRow 的类型保证不可能发生
+        }
     }
 }
