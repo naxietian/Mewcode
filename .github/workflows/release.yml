@@ -74,6 +74,34 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: npm run dist
 
+      # README 承诺了「免安装版」zip，而 electron-builder 只出 nsis 安装包，
+      # 这里把 nsis 中间产物 win-unpacked 打成便携版（7z 比 Compress-Archive 快一个量级）。
+      - name: 打包免安装版
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          $setup = Get-ChildItem release\*-setup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $setup) { throw "没有找到安装包，无法确定版本号" }
+          $ver = $setup.BaseName -replace '-setup$', ''
+          $src = "release\win-unpacked"
+          if (-not (Test-Path $src)) { throw "没有找到 $src，无法打便携版" }
+          $zip = "release\$ver-win-unpacked.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+          if (-not $sevenZip) {
+            $candidate = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+            if (Test-Path $candidate) { $sevenZip = $candidate }
+          }
+          if ($sevenZip) {
+            & $sevenZip a -tzip -mx=1 $zip ".\$src\*" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "7z 打包失败（exit $LASTEXITCODE）" }
+          } else {
+            Compress-Archive -Path ".\$src\*" -DestinationPath $zip -CompressionLevel Fastest
+          }
+          $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+          if ($size -lt 100) { throw "便携版体积异常：$size MB" }
+          "已生成 $zip（$size MB）"
+
       - name: 生成校验文件
         shell: pwsh
         run: |
