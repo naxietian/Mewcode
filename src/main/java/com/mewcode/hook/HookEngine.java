@@ -1,5 +1,7 @@
 package com.mewcode.hook;
 
+import com.mewcode.tool.impl.ShellResolver;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -547,7 +549,9 @@ public class HookEngine {
     }
 
     /**
-     * 执行 command 类型 action —— 通过 bash -c 运行命令。
+     * 执行 command 类型 action —— 通过当前平台的 shell 运行命令（见 {@link ShellResolver}）。
+     * Windows 上裸 {@code bash} 可能是没有发行版的 WSL 入口，命令会在启动阶段就失败，
+     * 所以这里和 BashTool 共用同一套解析：Git Bash → PowerShell。
      * 注入 MEWCODE_EVENT、MEWCODE_TOOL、MEWCODE_FILE_PATH 环境变量。
      * 支持超时保护，超时后强制终止子进程。
      */
@@ -560,7 +564,9 @@ public class HookEngine {
         String command = ctx.expand(h.action().command());
 
         try {
-            ProcessBuilder pb = new ProcessBuilder("bash", "-c", command);
+            List<String> argv = new ArrayList<>(ShellResolver.command());
+            argv.add(command);
+            ProcessBuilder pb = new ProcessBuilder(argv);
             Map<String, String> env = pb.environment();
             // 注入环境变量
             env.put("MEWCODE_EVENT", ctx.event() != null ? ctx.event().value() : "");
