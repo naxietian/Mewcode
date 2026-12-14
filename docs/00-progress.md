@@ -339,3 +339,13 @@
 - **顺带踩到 EBUSY**：重打 `release-m4` 时 `⨯ EBUSY: resource busy or locked, unlink '…\release-m4\win-unpacked\resources\app.asar'`，删目录/改名都被拒（有系统进程按句柄扫杀毒/索引，进程列表里看不到持有者），所以换输出目录到 `release-m4b` 才打成功。以后再遇到同样提示：先停掉正在运行的 mewcode/java，再直接换一个新 output 目录，不要在旧目录上硬删。
 - **教训（打包）**：`electron-builder` 的 NSIS 阶段会在 `%LOCALAPPDATA%\electron-builder` 建缓存目录，本会话沙箱拒绝写 AppData，报 `⨯ mkdir C:\Users\Lenovo\AppData\Local\electron-builder: Access is denied`；解法是设 `ELECTRON_BUILDER_CACHE=<repo>\.cache\electron-builder`（同时保持 `TEMP/TMP` 指到仓库内）。另外检查 jar 内容时不能直接对整包做 UTF-8 字符串搜索（条目是 DEFLATE 压缩的），要解压具体 class 再看。
 - **下一步**：用户从 `desktop\release-m4b\win-unpacked\启动-mewcode.cmd`（或装 `release-m4b\mewcode-0.1.0-setup.exe`）重启，重发「列 3 步计划，第一步开始做」复验 B1，并点「设置」核对 API Key 输入框里是 `sk-ws-****xxxx` 这种前后明文、中间打码的形态、留空保存仍保留旧 Key；`release-latest`/`release-m4` 暂留作对照，确认没问题后再替换。
+
+### 2026-12-14 B1–B4 通过；观察窗右键菜单补齐（release-m4c）
+
+用户复验结果：B1（3 项待办面板弹出）、B2（第一项进行中、计数 1/3）、B3（刷新/重启恢复）、B4（两个会话互不串）**均符合期望**。B5 一度找不到「只读观察模式」——产品里并没有这个开关，是清单措辞把两件事混了：
+
+- **观察窗**（D 段）：侧栏会话项**右键**开独立窗口，顶部徽章「只读观察」、底部「不能发送消息、审批或回答提问」，人只读；`Shell.tsx` 里 `onContextMenu` 直接调 `onObserve`，原先**没有菜单项**。
+- **B5 的「只读模式」= `/plan` 计划模式**：`CommandRegistry` 的 `plan` 命令（"Switch to plan mode (read-only)"），模型侧只读、但 `TodoWriteTool.category()` 是 `READ`、`PermissionMode.PLAN.decide(READ)` 走默认 `READ -> ALLOW`，所以计划模式下改清单不弹审批。已把清单 B5 操作列改成「输入 `/plan` 进入计划模式（只读）后」，D1 与已知限制同步说明，避免再按"观察窗"复验。
+- **补右键菜单**：用户要求「侧栏会话右键要有『在新窗口打开』入口」。`Shell.tsx` 会话项改为 Mantine `Menu` 包裹（`@mantine/core ^9`，受控 `opened`/`onChange`，`position="right-start"`、`withinPortal`）：右键 `preventDefault` 后弹菜单，点「在新窗口打开（只读）」才调 `onObserve`；无 `onObserve`（观察窗自身）时退回普通按钮不挂菜单。`Shell.test.tsx` 原「右键即触发」用例改为「右键只弹菜单、点菜单项才触发」，并断言右键前菜单项不存在。
+- **验证**：前端 `npx tsc --noEmit` 0 错、`npx vitest run` **23 文件 121 项**全绿；`npm run build` 产物新字符串「在新窗口打开（只读）」确认进了 `frontend/dist`；`gradlew shadowJar` 重打 jar 89,139,770B @14:27:59，解压核验 `web/assets/index-*.js` 含该字符串（前端 bundle 经 `build.gradle.kts:66 from("frontend/dist") into("web")` 进 jar，所以改界面必须重打 jar，不是只打 asar）。
+- **再次 EBUSY**：`release-m4b` 的 `app.asar` 被一个看不见的句柄占着（`Rename-Item` 也报 being used by another process，进程表里没有 mewcode/java 持有点），按既定经验直接换新输出目录 **`desktop\release-m4c`** 打包成功，不再在旧目录上纠缠。

@@ -2,8 +2,8 @@
  * 应用骨架：顶栏（品牌 + 连接状态）、左侧会话列表、主区时间线、底部输入区。
  * 组件只消费 store，不直接发请求——网络动作统一由 App 装配层注入。
  */
-import { AppShell, Badge, Box, Button, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
-import type { ReactNode } from 'react';
+import { AppShell, Badge, Box, Button, Group, Menu, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useSessionStore } from '../stores/session';
 
 export type LinkState = 'online' | 'reconnecting' | 'offline' | 'unauthorized';
@@ -38,6 +38,8 @@ export function Shell(props: {
 }) {
   const sessions = useSessionStore((s) => s.sessions);
   const currentId = useSessionStore((s) => s.currentId);
+  // 右键菜单：记录当前打开菜单的会话（spec D1「在新窗口打开」入口）。
+  const [menuFor, setMenuFor] = useState<string | null>(null);
   const setCurrent = useSessionStore((s) => s.setCurrent);
 
   return (
@@ -101,23 +103,55 @@ export function Shell(props: {
                 还没有会话
               </Text>
             )}
-            {sessions.map((s) => (
-              <UnstyledButton
-                key={s.sessionId}
-                data-testid="session-item"
-                data-active={s.sessionId === currentId}
-                onClick={() => setCurrent(s.sessionId)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  props.onObserve?.(s.sessionId);
-                }}
-                style={{ padding: '6px 8px', borderRadius: 6, background: s.sessionId === currentId ? 'var(--mantine-color-default-hover)' : undefined }}
-              >
-                <Text size="sm" truncate>
-                  {s.title || '新会话'}
-                </Text>
-              </UnstyledButton>
-            ))}
+            {sessions.map((s) => {
+              const button = (
+                <UnstyledButton
+                  data-testid="session-item"
+                  data-active={s.sessionId === currentId}
+                  onClick={() => setCurrent(s.sessionId)}
+                  onContextMenu={
+                    props.onObserve
+                      ? (e) => {
+                          e.preventDefault();
+                          setMenuFor(s.sessionId);
+                        }
+                      : undefined
+                  }
+                  style={{ padding: '6px 8px', borderRadius: 6, background: s.sessionId === currentId ? 'var(--mantine-color-default-hover)' : undefined }}
+                >
+                  <Text size="sm" truncate>
+                    {s.title || '新会话'}
+                  </Text>
+                </UnstyledButton>
+              );
+              if (!props.onObserve) {
+                return <Fragment key={s.sessionId}>{button}</Fragment>;
+              }
+              return (
+                <Menu
+                  key={s.sessionId}
+                  opened={menuFor === s.sessionId}
+                  onChange={(opened) => setMenuFor(opened ? s.sessionId : null)}
+                  position="right-start"
+                  offset={4}
+                  withinPortal
+                  shadow="md"
+                  width={190}
+                >
+                  <Menu.Target>{button}</Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item
+                      onClick={() => {
+                        setMenuFor(null);
+                        props.onObserve?.(s.sessionId);
+                      }}
+                    >
+                      在新窗口打开（只读）
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
+              );
+            })}
           </Stack>
         </ScrollArea>
       </AppShell.Navbar>

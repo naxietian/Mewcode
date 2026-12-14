@@ -108,7 +108,7 @@ describe('Shell（三栏骨架）', () => {
     expect(screen.queryByTestId('toggle-terminal')).not.toBeInTheDocument();
   });
 
-  it('右键会话触发 onObserve(id)', () => {
+  it('右键会话弹出菜单，点「在新窗口打开（只读）」才触发 onObserve(id)', async () => {
     const onObserve = vi.fn();
     useSessionStore.setState({ sessions: [{ sessionId: 's-a', title: '甲' }] as never, currentId: 's-a' });
     render(
@@ -118,7 +118,12 @@ describe('Shell（三栏骨架）', () => {
         </Shell>
       </MantineProvider>,
     );
+    // 菜单项默认不渲染：右键前不应出现
+    expect(screen.queryByText('在新窗口打开（只读）')).not.toBeInTheDocument();
+    // 右键只弹菜单，不直接开窗
     fireEvent.contextMenu(screen.getByTestId('session-item'));
+    expect(onObserve).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByText('在新窗口打开（只读）'));
     expect(onObserve).toHaveBeenCalledWith('s-a');
   });
 });
