@@ -4,7 +4,7 @@
 > 规则：每通过一个审批点，更新本文件的「当前阶段 / 已完成 / 下一步」三节。
 
 **项目**：mewcode-java 可视化前端 v1（TUI 内核已有，补 Web 前端 + Electron 壳）
-**更新**：2026-12-10
+**更新**：2026-12-14
 
 ## 协作约定（任何会话、任何分叉都必须遵守）
 
@@ -29,14 +29,15 @@
 
 **遗留（均有兜底，不阻塞交付）**：托盘图标本机通知区域不显示；`%LOCALAPPDATA%` ACL 导致 userData 重定向；静默安装 `/S` 被本机安全软件拦（手动向导正常）；PTY 终端 / 待办面板 / 多窗口未做（见「下一步」的 m4 候选）。
 
-**阶段 4（m4）进行中**（2026-12-13 起）：四件套 = 签名接入 / 待办面板 / PTY 终端 / 多窗口（主可写+观察窗只读）。
+**阶段 4（m4）关账**（2026-12-14）：四件套 = 签名接入 / 待办面板 / PTY 终端 / 多窗口（主可写+观察窗只读）。用户按 `checklist-m4.md` 手工复验 **B/C/D/E 段全部 PASS**（原话「BCDE我均已测试完成并通过了」）；A 段由脚本覆盖（A1、A3 已过，A2 自签为可选项未做）。
 
 - A 段（签名）：☑ 构建接入 + `signing.md` + `signing-skipped.txt` 兜底（commit `ea1905a8` 起）。
 - B 段（待办面板）：☑ `TodoStore`/`TodoWriteTool`/`todo_update`/服务端持久化/前端面板，测试全绿（commit `49886d41`、`2f987b81`）。
 - C 段（PTY 终端）：☑ pty4j 0.14.0 + `/terminal` 帧 + xterm 面板；真机冒烟 PASS（commit `53667194`、`5c236458`、`ea0440f5`）。
 - D 段（多窗口）：☑ 每会话 `SessionHubs` + `/events?session=` + 桌面观察窗 + 前端只读模式；`transport.md` v1.2（commit `304e7404` 与 D 段提交）。
 - E 段：☑ `accept-m4.ps1` **6/6 PASS**；`checklist-m4.md` 含自动项 + 手工 AC "发给 AI 的话" 复验步骤；安装包重建于 2026-12-13 18:14（`desktop\release\mewcode-0.1.0-setup.exe`，218,088,932B，未签名 + `signing-skipped.txt`）。
-- 阶段 4 关账：自动项全过；**遗留手工项**（AC-M4-A2 自签复验、B1–B5 待办面板、C1–C6 终端、D1–D5 双窗口）留给用户按 `checklist-m4.md` 第 2 节复验。
+- 阶段 4 关账（2026-12-14）：自动项 `accept-m4.ps1` 6/6 PASS + 手工 B/C/D/E 全 PASS；最终复验产物 **`desktop\release-m4i`**（setup.exe 218,119,014B @17:21:20、jar 89,142,514B）。
+- 复验轮修复（全部计划外、已进主线，最新 `ebeaf110`）：发送无反应（TodoWrite schema NPE）、`/plan` 卡死（计划路径反斜杠未豁免 + ExitPlanMode 失败仍结束回合 + 远程模式不恢复权限）、命令回显与紧贴参数、终端不可用（`java.io.tmpdir` 固定到 userData）、终端满屏红（PSReadLine 历史路径）、右键菜单只在右键弹（`Menu.ContextMenu`）、观察窗「未活动」（localStorage + `storage` 事件）。
 - 关账后热修（2026-12-13 17:5x）：**"发消息没反应"** 根因是 `TodoWriteTool.schema()` 返回裸 JSON Schema，`ToolRegistry` 在 openai 协议下 `Map.of(base.get("name")…)` 拿到 null 直接 NPE，每轮 `agentLoop` 首行崩溃；已修 schema + 补注册表级回归测试，并让 `Agent` 在 `LoopComplete(0)` 之前把异常当 `ErrorEvent` 抛出（此前错误被静默吞掉）。详见下文「2026-12-13 发送无反应的根因」。
 
 ## 阶段 3 收尾（2026-12-13，完成）
@@ -121,13 +122,20 @@
 
 ## 下一步（按序）
 
-**阶段 4（m4）实现与自动验收完成（2026-12-13）**：签名接入（无证书路径兜底）、待办/计划面板、PTY 终端、多窗口（主可写 + 观察窗只读）全部落地。
+**阶段 4（m4）已关账（2026-12-14）**：实现 + 自动验收 + 用户手工复验（B/C/D/E）全部通过，最后产物 `desktop\release-m4i`。
 
-1. [x] `spec-m4.md` / `plan-m4` / `tasks-m4` / `checklist-m4`（均已批准并按计划执行）
-2. [x] A/B/C/D 四段实现，测试：后端全绿 / 前端 121 / 桌面 50
-3. [x] `accept-m4.ps1` 6/6 PASS
-4. [ ] **等用户按 `checklist-m4.md` 手工复验**（B/C/D 的真实交互项）
-5. [ ] 复验反馈修复 → 出 release30（可选 reviewer 终审）
+1. [x] A/B/C/D 四段实现，测试全绿
+2. [x] `accept-m4.ps1` 6/6 PASS
+3. [x] 用户手工复验 B/C/D/E 全 PASS
+4. [x] 复验反馈修复（详见「当前阶段」关账段，最新提交 `ebeaf110`）
+5. [ ] **可选：换一个 reviewer 会话做终审**（读 `docs/03-frontend/spec-m4.md` + `checklist-m4.md` + `git log`，只找"文档说的和代码/实测不一致"的点）
+6. [ ] **可选：出 release30 归档包**（把 `release-m4i` 定名为发布版、补 `signing.md` 的正式签名说明；A2 自签复验仍缺证书）
+7. [ ] **下一阶段候选（需先出 spec 再开工，等用户点单）**：
+   - 真证书代码签名 + 静默安装加固（本机安全软件拦 `/S`、SmartScreen 提示）
+   - 多项目并行 / 多会话并行执行（当前明确只做"单会话执行 + 多会话查看"）
+   - 托盘图标与通知区域兼容问题、`%LOCALAPPDATA%` ACL 报错打磨
+   - TUI 侧功能追平（`docs/04-tui-manual.md` 与 Web 端差异）
+   - `tool_output_chunk` 真正接上 Bash 流式管道（契约已有，产生点未接）
 
 原 m4 候选清单（已被上面的正式范围取代，仅留历史）：
 
