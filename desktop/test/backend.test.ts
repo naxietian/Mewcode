@@ -28,6 +28,23 @@ describe('backend（主进程纯逻辑）', () => {
     expect(backendUrl(4567)).toBe('http://127.0.0.1:4567');
   });
 
+  it('buildSpawnPlan 把 java.io.tmpdir 指到可写目录（终端原生库解压用）', () => {
+    const plan = buildSpawnPlan({
+      jarPath: 'D:\\app\\mewcode.jar',
+      port: 4567,
+      token: 'abc',
+      userHome: 'D:\\home',
+      tempDir: 'D:\\data\\tmp',
+    });
+    expect(plan.args).toEqual([
+      '-Djava.io.tmpdir=D:\\data\\tmp',
+      '-Duser.home=D:\\home',
+      '-jar',
+      'D:\\app\\mewcode.jar',
+      '--remote=:4567',
+    ]);
+  });
+
   it('waitHealthy 等到 200 才返回', async () => {
     const seen: number[] = [];
     let n = 0;

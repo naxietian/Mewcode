@@ -85,10 +85,18 @@ export function buildSpawnPlan(opts: {
   baseEnv?: NodeJS.ProcessEnv;
   /** 后端 user.home：配置/会话/记忆都落在这个目录下，用来绕开被锁的用户目录。 */
   userHome?: string;
+  /**
+   * 后端的 java.io.tmpdir。
+   * 现场机器上安全软件会拦 Electron/JVM 写用户目录（含 %TEMP%），
+   * pty4j/JNA 启动终端时要把 jnidispatch.dll / winpty-agent.exe 解到临时目录，
+   * 解压失败终端就直接不可用。这里固定到一个已通过写探测的目录。
+   */
+  tempDir?: string;
 }): SpawnPlan {
   const env: NodeJS.ProcessEnv = { ...(opts.baseEnv ?? process.env), MEWCODE_REMOTE_TOKEN: opts.token };
   const args = ['-jar', opts.jarPath, `--remote=:${opts.port}`];
   if (opts.userHome) args.unshift(`-Duser.home=${opts.userHome}`);
+  if (opts.tempDir) args.unshift(`-Djava.io.tmpdir=${opts.tempDir}`);
   return { args, env };
 }
 

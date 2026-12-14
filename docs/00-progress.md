@@ -398,3 +398,13 @@ java.lang.UnsatisfiedLinkError: Failed to create temporary file for
 **验证**：把 `TEMP/TMP` 指到可写目录重启打包版 → `terminal_ready{shell: pwsh.exe}`，WS 发 `echo mewcode-ok\r` 回显 `mewcode-ok`（C1 路径通）；不指 TEMP 时显示「终端不可用：Failed to create temporary file … 拒绝访问」。
 
 **结论**：用户从桌面双击 `启动-mewcode.cmd`／安装包启动即可，终端无需改代码；agent 沙箱里起的实例必然没有终端（PSReadLine 历史也会报 `Access to the path … is denied`，同一个原因）。产物：**`desktop\release-m4f`**（setup.exe 218,117,838B @16:37:10、jar 89,141,527B）。
+### 2026-12-14 终端不可用的真正修复：后端临时目录固定到 userData（release-m4g）
+
+用户自己启动 m4f 后终端仍报「终端不可用」，日志里还是 `UnsatisfiedLinkError: Failed to create temporary file for … jnidispatch.dll`——说明这台机器的安全软件连正常启动的后端也拦用户目录/`%TEMP%` 写入（`desktop/src/main.ts` 里早就有「安全软件会拦 Electron 写整个用户目录（含 %TEMP%）」的注释）。
+
+**修复**：后端 java 子进程不再依赖 `%TEMP%`。
+- `desktop/src/backend.ts`：`buildSpawnPlan` 新增 `tempDir`，生成 `-Djava.io.tmpdir=<dir>`（在 `-Duser.home` 之前）。
+- `desktop/src/main.ts`：`startBackend()` 用 `join(app.getPath('userData'), 'tmp')` 建目录并传入（userData 本身经过写探测，必定可写）。
+- 测试：`desktop/test/backend.test.ts` 新增参数顺序断言（11 文件 54 项全绿，tsc 0 错）。
+
+**验证（release-m4g，默认用户 TEMP 启动）**：java 命令行含 `-Djava.io.tmpdir=…\data\userdata\tmp`；`/terminal` 返回 `terminal_ready{shell: pwsh.exe}`，`echo fix-ok` 回显 `fix-ok`；`data\userdata\tmp` 下出现 `jna--…/pty4j-win-x86-64-…` 解压目录。产物：`desktop\release-m4g`（setup.exe 218,117,979B @16:47:48）。

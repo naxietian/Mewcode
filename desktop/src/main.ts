@@ -439,7 +439,15 @@ async function startBackend(): Promise<void> {
   try {
     const port = await pickPort();
     const token = newToken();
-    const plan = buildSpawnPlan({ jarPath: jarPath(), port, token, userHome: runtimeHome.dir });
+    // 后端临时目录固定在 userData 下（已通过写探测）：安全软件常拦对用户目录/%TEMP% 的写入，
+    // pty4j/JNA 解压原生库失败时终端会直接不可用。
+    const backendTemp = join(app.getPath('userData'), 'tmp');
+    try {
+      mkdirSync(backendTemp, { recursive: true });
+    } catch {
+      /* 建不出来就让 JVM 用自己的默认临时目录 */
+    }
+    const plan = buildSpawnPlan({ jarPath: jarPath(), port, token, userHome: runtimeHome.dir, tempDir: backendTemp });
     // 开发态默认用仓库根目录（里面有 .mewcode/config.yaml）；打包后优先上次项目，其次用户主目录。
     // 打包后主目录通常没有 .mewcode/config.yaml，后端会直接拒绝启动（Configuration error），
     // 所以这里做一次"有没有配置"的判定，没有就弹目录选择框（只在校验通过后记住）。
@@ -759,7 +767,6 @@ app.on('window-all-closed', () => {
   // 关闭主窗口即退出；但首启设置窗关闭时主窗口还没建，不能在这里退出（否则填完 Key 就"没有弹窗"了）。
   if (!quitting && mainWindowReady) void shutdown();
 });
-
 
 
 
