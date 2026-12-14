@@ -1,0 +1,87 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 项目 toolchain 是 Java 21：jlink 裁运行时、shadowJar、后端测试都依赖它。
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+
+      # 顺序不能颠倒：前端产物要先落在 frontend/dist，shadowJar 才会把它打进 jar 的 web/。
+      - name: 构建前端
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: 构建 fat jar
+        run: .\gradlew.bat shadowJar --no-daemon
+
+      - name: 后端测试
+        run: .\gradlew.bat test --no-daemon
+
+      - name: 安装桌面依赖
+        working-directory: desktop
+        run: npm ci
+
+      # 有 WIN_CSC_LINK + CSC_KEY_PASSWORD 时 scripts/signing.js 调 signtool 签名，
+      # 没有时跳过并写 signing-skipped.txt，不阻断构建。
+      - name: 打包 NSIS 安装包
+        working-directory: desktop
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npm run dist
+
+      - name: 生成校验文件
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem desktop\release\*.exe, desktop\release\*.zip -ErrorAction SilentlyContinue
+          if (-not $files) { throw "没有找到打包产物" }
+          $files | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content desktop\release\SHA256SUMS.txt -Encoding utf8
+
+      - name: 构建产物留档
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.zip
+            desktop/release/SHA256SUMS.txt
+          retention-days: 14
+
+      # 只在打 tag 时建 Release，且建成草稿：正文和发布时机由人确认。
+      - name: 建草稿 Release 并上传
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: mewcode ${{ github.ref_name }}
+          draft: true
+          files: |
+            desktop/release/*.exe
+            desktop/release/*.zip
+            desktop/release/SHA256SUMS.txt

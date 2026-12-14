@@ -1,8 +1,3 @@
-// 来源：公众号@小林coding
-// 后端八股网站：xiaolincoding.com
-// Agent网站：xiaolinnote.com
-// 简历模版：jianli.xiaolinnote.com
-
 package com.mewcode.config;
 
 // 沙箱 YAML 配置节点，对应 config.yaml 中的 sandbox: 块

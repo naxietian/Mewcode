@@ -1,8 +1,3 @@
-// 来源：公众号@小林coding
-// 后端八股网站：xiaolincoding.com
-// Agent网站：xiaolinnote.com
-// 简历模版：jianli.xiaolinnote.com
-
 package com.mewcode.tui.tea;
 
 // Bubble Tea 风格的 TUI 模型接口：init 初始化、update 处理消息、view 渲染界面
