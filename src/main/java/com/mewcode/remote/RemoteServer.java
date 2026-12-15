@@ -331,6 +331,114 @@ public class RemoteServer {
                             "settledPermissions", approvals.settledPermissionVerdicts(),
                             "settledQuestions", approvals.settledQuestionIds()));
                 })
+                // 时间线检查点（Session Memory Task 4）：列表 / 预览 / 回滚
+                .get("/sessions/{id}/checkpoints", ctx -> {
+                    String targetId = ctx.pathParam("id");
+                    String workDir = System.getProperty("user.dir");
+                    var fh = new FileHistory(workDir, targetId);
+                    var items = new ArrayList<Map<String, Object>>();
+                    for (var snap : fh.getSnapshots()) {
+                        items.add(Map.of(
+                                "id", snap.id(),
+                                "recordCount", snap.recordCount(),
+                                "userText", snap.userText() != null ? snap.userText() : "",
+                                "ts", snap.timestamp() != null ? snap.timestamp().toEpochMilli() : 0L,
+                                "files", List.copyOf(snap.backups().keySet())));
+                    }
+                    ctx.json(Map.of("checkpoints", items));
+                })
+                .get("/sessions/{id}/checkpoints/{cid}/preview", ctx -> {
+                    String targetId = ctx.pathParam("id");
+                    long checkpointId;
+                    try {
+                        checkpointId = Long.parseLong(ctx.pathParam("cid"));
+                    } catch (NumberFormatException e) {
+                        ctx.status(400).json(Map.of("error", "invalid_checkpoint_id"));
+                        return;
+                    }
+                    String workDir = System.getProperty("user.dir");
+                    var service = new RewindService(workDir, targetId,
+                            targetId.equals(sessionId) ? conversation : new ConversationManager(),
+                            new FileHistory(workDir, targetId));
+                    var preview = service.preview(checkpointId);
+                    if (preview.isEmpty()) {
+                        // 快照已被丢弃/会话重建过：前端按「检查点过期」处理（410）
+                        ctx.status(410).json(Map.of("error", "snapshot_expired"));
+                        return;
+                    }
+                    var files = preview.get().files().stream()
+                            .map(f -> Map.of("path", f.path(), "status", f.status()))
+                            .toList();
+                    ctx.json(Map.of(
+                            "userText", preview.get().userText(),
+                            "recordCount", preview.get().recordCount(),
+                            "files", files));
+                })
+                .post("/sessions/{id}/rewind", ctx -> {
+                    if (streaming) {
+                        ctx.status(409).json(Map.of("error", "busy"));
+                        return;
+                    }
+                    String targetId = ctx.pathParam("id");
+                    if (!targetId.equals(sessionId)) {
+                        ctx.status(409).json(Map.of("error", "wrong_session"));
+                        return;
+                    }
+                    Map<?, ?> body = ctx.bodyAsClass(Map.class);
+                    long checkpointId;
+                    try {
+                        Object rawId = body.get("id");
+                        checkpointId = rawId instanceof Number n ? n.longValue()
+                                : Long.parseLong(String.valueOf(rawId));
+                    } catch (RuntimeException e) {
+                        ctx.status(400).json(Map.of("error", "invalid_checkpoint_id"));
+                        return;
+                    }
+                    RewindService.RewindMode mode;
+                    try {
+                        mode = RewindService.RewindMode.fromWire(
+                                body.get("mode") instanceof String s ? s : "");
+                    } catch (IllegalArgumentException e) {
+                        ctx.status(400).json(Map.of("error", "invalid_mode"));
+                        return;
+                    }
+                    String workDir = System.getProperty("user.dir");
+                    // 回滚必须作用在活动会话的 FileHistory 实例上：discardAfter 会同步内存列表，
+                    // 否则之后 Agent 的 makeSnapshot 会把已丢弃的「未来」快照又写回磁盘。
+                    FileHistory activeHistory = fileHistory != null
+                            ? fileHistory : new FileHistory(workDir, targetId);
+                    var service = new RewindService(workDir, targetId, conversation, activeHistory);
+                    var snapshot = service.checkpoints().stream()
+                            .filter(s -> s.id() == checkpointId)
+                            .findFirst()
+                            .orElse(null);
+                    if (snapshot == null) {
+                        ctx.status(410).json(Map.of("error", "snapshot_expired"));
+                        return;
+                    }
+                    String userText = snapshot.userText() != null ? snapshot.userText() : "";
+                    RewindService.RewindResult result;
+                    try {
+                        result = service.rewind(checkpointId, mode);
+                    } catch (NoSuchElementException e) {
+                        ctx.status(410).json(Map.of("error", "snapshot_expired"));
+                        return;
+                    }
+                    conversation = result.conversation();
+                    publish("rewind", Map.of(
+                            "id", checkpointId,
+                            "mode", result.mode().wire(),
+                            "userText", userText,
+                            "recordCount", result.truncatedRecords()));
+                    emitContextUsage();
+                    log("回滚检查点 %s session=%s mode=%s 文件=%d 保留记录=%d",
+                            checkpointId, targetId, result.mode().wire(),
+                            result.changedFiles().size(), result.truncatedRecords());
+                    ctx.json(Map.of(
+                            "changedFiles", result.changedFiles(),
+                            "truncatedRecords", result.truncatedRecords(),
+                            "mode", result.mode().wire()));
+                })
                 .get("/approvals", ctx -> ctx.json(Map.of("pending", approvals.pendingIds())))
                 // 上行指令走 REST（SSE 是单向的，WebSocket 只留兼容的实时指令通道）
                 .post("/messages", ctx -> {
@@ -769,6 +877,8 @@ public class RemoteServer {
             log("回合结束 session=%s 用时=%.1fs", sessionId,
                     (System.currentTimeMillis() - startedAt) / 1000.0);
         }
+        // 回合结束下发一次上下文占用（Task 4），前端据此画进度条
+        emitContextUsage();
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -845,8 +955,9 @@ public class RemoteServer {
                             handleResume(args);
                             return; // resume 自己管 command_done
                         }
+                        // 回滚入口在时间线的检查点上，斜杠命令只做引导（Task 4）
                         case "rewind" -> broadcast(Map.of("type", "system", "data",
-                                Map.of("message", "Rewind is not yet supported in remote mode.")));
+                                Map.of("message", "回滚请在时间线的检查点上操作")));
                     }
                     broadcast(Map.of("type", "command_done"));
                 }
@@ -879,6 +990,7 @@ public class RemoteServer {
                         streamThread = null;
                         agentQueue = null;
                     }
+                    emitContextUsage();
                 }
             }
         } catch (Exception e) {
@@ -974,6 +1086,7 @@ public class RemoteServer {
                 streamThread = null;
                 agentQueue = null;
             }
+            emitContextUsage();
         }
     }
 
@@ -1336,27 +1449,56 @@ public class RemoteServer {
 
     /** 进程内没留档（如重启后）时，从磁盘消息重建：文本 + 工具调用链。 */
     private void replayMessages(List<SessionManager.SessionMessage> messages) {
-        for (var m : messages) {
+        // 回放锚点（Task 4）：每条消息带 record 序号，检查点按 recordCount 插在对应消息之前，
+        // 前端时间线才能把检查点挂到正确的那一轮上（record 从 0 开始，和 JSONL 行号一致）。
+        String workDir = System.getProperty("user.dir");
+        var checkpoints = new ArrayList<>(new FileHistory(workDir, sessionId).getSnapshots());
+        checkpoints.sort(Comparator.comparingInt(FileHistory.Snapshot::recordCount));
+        int checkpointCursor = 0;
+        for (int index = 0; index < messages.size(); index++) {
+            while (checkpointCursor < checkpoints.size()
+                    && checkpoints.get(checkpointCursor).recordCount() == index) {
+                publishCheckpoint(checkpoints.get(checkpointCursor));
+                checkpointCursor++;
+            }
+            var m = messages.get(index);
             String text = m.content() == null ? "" : m.content();
             switch (m.role()) {
-                case "user" -> publish("replay_user", Map.of("text", text));
-                case "assistant" -> publish("replay_assistant", Map.of("text", text));
+                case "user" -> publish("replay_user", Map.of("text", text, "record", index));
+                case "assistant" -> publish("replay_assistant", Map.of("text", text, "record", index));
                 default -> { /* 工具/系统消息在下面按块回放 */ }
             }
             for (var tu : m.toolUses()) {
                 publish("tool_use", Map.of(
                         "toolId", tu.toolUseId() == null ? "" : tu.toolUseId(),
                         "toolName", tu.toolName() == null ? "" : tu.toolName(),
-                        "args", tu.arguments() == null ? Map.of() : tu.arguments()));
+                        "args", tu.arguments() == null ? Map.of() : tu.arguments(),
+                        "record", index));
             }
             for (var tr : m.toolResults()) {
                 Map<String, Object> data = new LinkedHashMap<>();
                 data.put("toolId", tr.toolUseId() == null ? "" : tr.toolUseId());
                 data.put("output", tr.content() == null ? "" : tr.content());
                 data.put("isError", tr.isError());
+                data.put("record", index);
                 publish("tool_result", data);
             }
         }
+        // 压缩后记录数与回放条数可能对不上，剩下的检查点统一补发
+        while (checkpointCursor < checkpoints.size()) {
+            publishCheckpoint(checkpoints.get(checkpointCursor));
+            checkpointCursor++;
+        }
+    }
+
+    /** 回放一条检查点帧：字段与实时 checkpoint 事件保持一致。 */
+    private void publishCheckpoint(FileHistory.Snapshot snapshot) {
+        publish("checkpoint", Map.of(
+                "id", snapshot.id(),
+                "recordCount", snapshot.recordCount(),
+                "userText", snapshot.userText() != null ? snapshot.userText() : "",
+                "ts", snapshot.timestamp() != null ? snapshot.timestamp().toEpochMilli() : 0L,
+                "files", List.copyOf(snapshot.backups().keySet())));
     }
 
     private void trimSessionBuffers() {
@@ -1407,6 +1549,20 @@ public class RemoteServer {
     /** 下发一个事件：桥层分配 seq、入补发缓冲、广播给所有 SSE 订阅者。 */
     private void publish(String type, Object data) {
         if (hub != null) hub.publish(type, data);
+    }
+
+    /**
+     * 下发当前上下文占用量（Task 4）：{@code used} 是按消息估算的当前 token 数，
+     * {@code window} 是模型解析出的上下文窗口。统计失败不能影响正常回合。
+     */
+    private void emitContextUsage() {
+        try {
+            int used = ContextCompactor.currentTokens(conversation.getMessages(), null);
+            int window = providers.get(0).resolvedContextWindow();
+            publish("context_usage", Map.of("used", used, "window", window));
+        } catch (RuntimeException e) {
+            log("context_usage 计算失败：%s", e.getMessage());
+        }
     }
 
     // ────────────────────────────────────────────────────────────────────
