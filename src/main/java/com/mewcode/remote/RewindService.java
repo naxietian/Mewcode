@@ -143,6 +143,9 @@ public class RewindService {
             conversation.getMessagesMutable().clear();
             conversation.getMessagesMutable().addAll(rebuilt.getMessages());
             conversation.clearUsageAnchor();
+            // system-reminder（指令/记忆/技能清单）不写 JSONL，重建后的历史里没有它；
+            // 不清标记的话 Agent 之后每轮都会跳过重注入，项目指令与技能就此丢失直到下次压缩。
+            conversation.resetLtmInjected();
         }
 
         List<String> changedFiles = List.of();

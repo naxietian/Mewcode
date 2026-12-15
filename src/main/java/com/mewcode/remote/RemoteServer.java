@@ -108,6 +108,8 @@ public class RemoteServer {
     private LlmClient client;
     private String sessionId;
     private FileHistory fileHistory;
+    /** {@code fileHistory} 当前绑定的会话 id；sessionId 切换后两者必须同步（回滚靠它校验）。 */
+    private String fileHistorySessionId;
     private PermissionChecker permChecker;
     /** 进入计划模式前的权限模式，ExitPlanMode 成功后恢复；远程模式此前从不落这个账，/plan 会永久困住会话。 */
     private PermissionMode prePlanMode = PermissionMode.DEFAULT;
@@ -134,6 +136,8 @@ public class RemoteServer {
     private String instructionsContent = "";
     private String memoryContent = "";
     private volatile String mcpInstructions = "";
+    /** MCP 指令提醒的原文：提醒本身不在 JSONL 里，回滚/重建对话后要用它重新注入。 */
+    private String mcpInstructionSeed = "";
     private final boolean enableCoordinatorMode;
     private final boolean forkDisabled;
 
@@ -405,7 +409,8 @@ public class RemoteServer {
                     String workDir = System.getProperty("user.dir");
                     // 回滚必须作用在活动会话的 FileHistory 实例上：discardAfter 会同步内存列表，
                     // 否则之后 Agent 的 makeSnapshot 会把已丢弃的「未来」快照又写回磁盘。
-                    FileHistory activeHistory = fileHistory != null
+                    // 但只认「绑定到当前会话」的实例：sessionId 曾漂移过，宁可另建也不能跨会话回滚。
+                    FileHistory activeHistory = fileHistory != null && targetId.equals(fileHistorySessionId)
                             ? fileHistory : new FileHistory(workDir, targetId);
                     var service = new RewindService(workDir, targetId, conversation, activeHistory);
                     var snapshot = service.checkpoints().stream()
@@ -429,8 +434,11 @@ public class RemoteServer {
                             "id", checkpointId,
                             "mode", result.mode().wire(),
                             "userText", userText,
-                            "recordCount", result.truncatedRecords()));
+                            // 检查点所属记录数（CODE_ONLY 时 truncatedRecords 恒为 0，不能当中继字段）
+                            "recordCount", snapshot.recordCount()));
                     emitContextUsage();
+                    // 对话已按 JSONL 重建，MCP 指令提醒不在 JSONL 里 → 下一轮重新注入
+                    if (!mcpInstructionSeed.isEmpty()) mcpInstructions = mcpInstructionSeed;
                     log("回滚检查点 %s session=%s mode=%s 文件=%d 保留记录=%d",
                             checkpointId, targetId, result.mode().wire(),
                             result.changedFiles().size(), result.truncatedRecords());
@@ -653,6 +661,7 @@ public class RemoteServer {
 
         // 会话和文件历史
         fileHistory = new FileHistory(workDir, sessionId);
+        fileHistorySessionId = sessionId;
         var fileStateCache = new com.mewcode.tool.FileStateCache();
         for (var tool : registry.listTools()) {
             if (tool instanceof com.mewcode.tool.impl.EditFileTool ef) {
@@ -768,6 +777,7 @@ public class RemoteServer {
                 mcpInstructions = "# MCP Server Instructions\n\n"
                         + "The following MCP servers are connected. Use their tools when the user asks.\n\n"
                         + String.join("\n\n", mcpParts);
+                mcpInstructionSeed = mcpInstructions;
             }
 
             // 工具都在位了才算得准 schema 总量跟上下文窗口的比例
@@ -1140,6 +1150,8 @@ public class RemoteServer {
         conversation = SessionManager.rebuildConversation(messages);
         sessionId = targetId;
         if (agent != null) agent.setSessionId(sessionId);
+        // 文件历史必须跟着换：否则之后回滚会截断/恢复上一个会话的记录与文件
+        rebindFileHistory(sessionId);
 
         // 清除旧 UI 并重放消息
         broadcast(Map.of("type", "clear"));
@@ -1519,15 +1531,28 @@ public class RemoteServer {
         if (agent != null) agent.setSessionId(id);
         String workDir = System.getProperty("user.dir");
         todoStore.replace(SessionManager.loadTodos(workDir, id));
-        fileHistory = new FileHistory(workDir, id);
-        for (var tool : registry.listTools()) {
-            if (tool instanceof com.mewcode.tool.impl.EditFileTool ef) ef.setFileHistory(fileHistory);
-            if (tool instanceof com.mewcode.tool.impl.WriteFileTool wf) wf.setFileHistory(fileHistory);
-        }
+        rebindFileHistory(id);
         hub = hubs.forSession(id);
         publish("commands", buildCommandList());
         publish("connected", Map.of("session", id, "cwd", workDir));
         publish("todo_update", Map.of("items", todoStore.items()));
+    }
+
+    /**
+     * 把文件历史重新绑定到会话：{@code sessionId} 一旦切换，{@link FileHistory} 与 Agent、
+     * 编辑/写入工具必须一起换，否则回滚会截断和恢复错误会话的文件（两个实例的 snapshot id 都从 0 开始）。
+     */
+    private void rebindFileHistory(String id) {
+        String workDir = System.getProperty("user.dir");
+        fileHistory = new FileHistory(workDir, id);
+        fileHistorySessionId = id;
+        if (agent != null) agent.setFileHistory(fileHistory);
+        if (registry != null) {
+            for (var tool : registry.listTools()) {
+                if (tool instanceof com.mewcode.tool.impl.EditFileTool ef) ef.setFileHistory(fileHistory);
+                if (tool instanceof com.mewcode.tool.impl.WriteFileTool wf) wf.setFileHistory(fileHistory);
+            }
+        }
     }
 
     // ────────────────────────────────────────────────────────────────────

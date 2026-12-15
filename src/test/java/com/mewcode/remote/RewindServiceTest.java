@@ -19,6 +19,7 @@ import java.util.NoSuchElementException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -89,6 +90,8 @@ class RewindServiceTest {
         Files.writeString(convFile, "v2");
         sessionSave(tempDir, convSid, "user", "第二轮");
         sessionSave(tempDir, convSid, "assistant", "回答二");
+        // 检查点之后还有一个更新的检查点：只回滚会话时它也应被丢弃
+        convHistory.makeSnapshot(2, 4, "第二轮");
 
         var convResult = new RewindService(tempDir.toString(), convSid,
                 new ConversationManager(), convHistory)
@@ -97,6 +100,7 @@ class RewindServiceTest {
         assertEquals("v2", Files.readString(convFile));
         assertEquals(2, SessionManager.recordCount(tempDir.toString(), convSid));
         assertEquals(2, convResult.truncatedRecords());
+        assertEquals(1, convHistory.size(), "CONVERSATION_ONLY 也要丢弃回滚点之后的快照");
 
         // code_only：只恢复文件，不动会话 JSONL
         String codeSid = "code-only";
@@ -110,14 +114,44 @@ class RewindServiceTest {
         Files.writeString(codeFile, "v2");
         sessionSave(tempDir, codeSid, "user", "第二轮");
         sessionSave(tempDir, codeSid, "assistant", "回答二");
+        var codeConv = SessionManager.rebuildConversation(SessionManager.loadSession(tempDir.toString(), codeSid));
 
-        var codeResult = new RewindService(tempDir.toString(), codeSid,
-                new ConversationManager(), codeHistory)
+        var codeResult = new RewindService(tempDir.toString(), codeSid, codeConv, codeHistory)
                 .rewind(codeSnapshot.id(), RewindService.RewindMode.CODE_ONLY);
 
         assertEquals("v1", Files.readString(codeFile));
         assertEquals(4, SessionManager.recordCount(tempDir.toString(), codeSid));
         assertEquals(0, codeResult.truncatedRecords());
+        assertEquals(4, codeResult.conversation().getMessages().size(), "CODE_ONLY 不动内存对话");
+        assertSame(codeConv, codeResult.conversation());
+    }
+
+    @Test
+    void rewindResetsLtmInjectionFlagSoReminderIsReinjected(@TempDir Path tempDir) throws Exception {
+        String sid = "ltm";
+        Path file = tempDir.resolve("ltm.txt");
+        Files.writeString(file, "v1");
+        FileHistory fh = new FileHistory(tempDir.toString(), sid);
+        fh.trackEdit(file.toString());
+
+        sessionSave(tempDir, sid, "user", "第一轮");
+        sessionSave(tempDir, sid, "assistant", "回答一");
+        var snapshot = fh.makeSnapshot(1, 2, "第一轮");
+        sessionSave(tempDir, sid, "user", "第二轮");
+
+        // 模拟 Agent 每轮注入的 <system-reminder>：只存在于内存，不写 JSONL
+        var conv = new ConversationManager();
+        conv.injectLongTermMemory("INSTR-BEFORE", null, null);
+        assertEquals(1, conv.getMessages().size());
+
+        var result = new RewindService(tempDir.toString(), sid, conv, fh)
+                .rewind(snapshot.id(), RewindService.RewindMode.CONVERSATION_ONLY);
+        assertEquals(2, result.conversation().getMessages().size(), "重建后历史来自 JSONL，提醒已不在其中");
+
+        // 标记若未重置，Agent 之后每轮都会跳过注入，项目指令/技能就此丢失
+        conv.injectLongTermMemory("INSTR-AFTER", null, null);
+        assertEquals(3, conv.getMessages().size());
+        assertTrue(conv.getMessages().get(0).getContent().contains("INSTR-AFTER"));
     }
 
     @Test
