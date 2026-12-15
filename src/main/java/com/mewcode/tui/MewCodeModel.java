@@ -1700,6 +1700,9 @@ public class MewCodeModel implements Model {
                     askUserDialogState.activate(e.questions());
                     askUserFuture = e.future();
                 }
+                case AgentEvent.CheckpointEvent e -> {
+                    // 检查点标记由 Web 前端渲染，TUI 暂不展示
+                }
             }
         }
 

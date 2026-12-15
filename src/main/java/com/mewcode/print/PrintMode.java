@@ -419,6 +419,10 @@ public class PrintMode {
                 case AgentEvent.RetryEvent e -> {
                     // print 模式静默处理 retry
                 }
+
+                case AgentEvent.CheckpointEvent e -> {
+                    // print 模式不输出检查点事件
+                }
             }
         }
     }

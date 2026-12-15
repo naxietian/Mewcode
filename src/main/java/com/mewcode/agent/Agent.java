@@ -2,6 +2,7 @@ package com.mewcode.agent;
 
 import com.mewcode.config.ProviderConfig;
 import com.mewcode.conversation.ConversationManager;
+import com.mewcode.conversation.Message;
 import com.mewcode.conversation.ThinkingBlock;
 import com.mewcode.conversation.ToolResultBlock;
 import com.mewcode.conversation.ToolUseBlock;
@@ -99,6 +100,13 @@ public class Agent {
     public void setFileHistory(com.mewcode.filehistory.FileHistory fh) { this.fileHistory = fh; }
     public com.mewcode.filehistory.FileHistory getFileHistory() { return fileHistory; }
 
+    /**
+     * 上一次已产出 checkpoint 的迭代号。
+     * <p>快照按「回合」去重：normal 收尾、ExitPlanMode 成功、finally 兜底三条路径
+     * 都可能想为同一回合落快照，只保留第一次。
+     */
+    private int checkpointIteration;
+
     public ToolRegistry getRegistry() { return registry; }
     public String getProtocol() { return protocol; }
 
@@ -170,9 +178,12 @@ public class Agent {
 
         int contextRetries = 0;
         boolean loopCompleted = false;
+        // finally 里兜底落 checkpoint 要用最后一个已用迭代号，循环变量作用域在 try 内，先提到外面
+        int lastIteration = 0;
 
         try {
         for (int iteration = 1; ; iteration++) {
+            lastIteration = iteration;
             if (maxIterations > 0 && iteration > maxIterations) {
                 putSafe(queue, new AgentEvent.ErrorEvent(
                         "Agent reached maximum iterations (%d)".formatted(maxIterations)));
@@ -429,10 +440,7 @@ public class Agent {
 
             // No tool calls → done
             if (toolCalls.isEmpty()) {
-                if (fileHistory != null) {
-                    String summary = text.length() > 60 ? text.substring(0, 60) + "..." : text.toString();
-                    fileHistory.makeSnapshot(conv.size(), summary);
-                }
+                ensureCheckpoint(conv, queue, iteration);
                 // No TurnComplete on the terminal (no-tool) turn
                 // (agent.go emits only LoopComplete here). The TUI's TurnComplete
                 // handler flushes+clears streamBuf without persisting; if we emitted
@@ -502,6 +510,7 @@ public class Agent {
                     && toolCalls.stream().anyMatch(tc -> "ExitPlanMode".equals(tc.toolName)
                     && tc.toolId().equals(r.toolId())));
             if (exitPlanSucceeded) {
+                ensureCheckpoint(conv, queue, iteration);
                 putSafe(queue, new AgentEvent.TurnComplete(iteration));
                 putSafe(queue, new AgentEvent.LoopComplete(iteration));
                 loopCompleted = true;
@@ -517,6 +526,9 @@ public class Agent {
                     "Agent error: " + (e.getMessage() != null ? e.getMessage() : e.toString())));
             e.printStackTrace();
         } finally {
+            // 兜底：异常 / 中断 / 达到迭代上限提前退出时也留一个检查点；
+            // 同一迭代已经落过则由 checkpointIteration 去重挡掉。
+            ensureCheckpoint(conv, queue, Math.max(1, lastIteration));
             if (!loopCompleted) {
                 putSafe(queue, new AgentEvent.LoopComplete(0));
             }
@@ -535,6 +547,42 @@ public class Agent {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /**
+     * 回合完成时创建一次文件快照并广播 checkpoint 事件。
+     *
+     * <p>同一迭代只做一次（{@link #checkpointIteration} 去重）。fileHistory 未配置
+     * （子 Agent / 一次性调用）时直接跳过。
+     */
+    private void ensureCheckpoint(ConversationManager conv, BlockingQueue<AgentEvent> queue, int iteration) {
+        if (iteration == checkpointIteration) return;
+        if (fileHistory == null) return;
+        int records = (workDir == null || sessionId == null)
+                ? 0
+                : com.mewcode.session.SessionManager.recordCount(workDir, sessionId);
+        var snap = fileHistory.makeSnapshot(conv.size(), records, lastUserText(conv.getMessages()));
+        checkpointIteration = iteration;
+        putSafe(queue, new AgentEvent.CheckpointEvent(
+                snap.id(), snap.recordCount(), snap.userText(),
+                snap.timestamp().toEpochMilli(), List.copyOf(snap.backups().keySet())));
+    }
+
+    /**
+     * 取最近一条真实用户消息（跳过 system-reminder 注入），截断到 200 字符。
+     * 找不到返回「（无用户消息）」。纯函数，包级可见便于测试。
+     */
+    static String lastUserText(List<Message> history) {
+        if (history != null) {
+            for (int i = history.size() - 1; i >= 0; i--) {
+                Message msg = history.get(i);
+                if (msg == null || !"user".equals(msg.getRole())) continue;
+                String content = msg.getContent();
+                if (content == null || content.startsWith("<system-reminder>")) continue;
+                return content.length() > 200 ? content.substring(0, 200) : content;
+            }
+        }
+        return "（无用户消息）";
     }
 
     private record ToolCallInfo(String toolId, String toolName, Map<String, Object> args) {}

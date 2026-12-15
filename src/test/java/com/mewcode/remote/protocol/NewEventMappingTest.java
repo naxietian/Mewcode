@@ -1,8 +1,10 @@
 package com.mewcode.remote.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.mewcode.agent.AgentEvent;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -38,5 +40,18 @@ class NewEventMappingTest {
 
         var deleted = EventCodec.from(new AgentEvent.FileChangeEvent("c.txt", "delete", "x", null, "t3"));
         assertEquals("", ((Map<?, ?>) deleted.data()).get("after"));
+    }
+
+    @Test
+    void checkpointEventMapsToWirePayload() {
+        var payload = EventCodec.from(new AgentEvent.CheckpointEvent(
+                3L, 42, "实现回滚", 1734_000_000_000L, List.of("src/a.ts")));
+        assertNotNull(payload);
+        assertEquals("checkpoint", payload.type());
+        // EventPayload.data() 是 Object（见 EventPayload），断言前先收窄成 Map
+        var data = (Map<?, ?>) payload.data();
+        assertEquals(3L, data.get("id"));
+        assertEquals(42, data.get("recordCount"));
+        assertEquals(List.of("src/a.ts"), data.get("files"));
     }
 }

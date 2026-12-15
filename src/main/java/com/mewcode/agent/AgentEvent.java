@@ -2,6 +2,7 @@ package com.mewcode.agent;
 
 import com.mewcode.permission.PermissionReply;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -46,4 +47,8 @@ public sealed interface AgentEvent {
 
     /** 待办整表更新（阶段 4 新增，契约 type=todo_update，spec-m4 B2）。 */
     record TodoUpdateEvent(java.util.List<com.mewcode.todo.TodoStore.Item> items) implements AgentEvent {}
+
+    /** 回合检查点（阶段 5 新增，契约 type=checkpoint）：文件快照 + 可回滚的会话记录位置。 */
+    record CheckpointEvent(long id, int recordCount, String userText, long ts, List<String> files)
+            implements AgentEvent {}
 }

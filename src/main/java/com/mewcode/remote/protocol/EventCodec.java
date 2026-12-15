@@ -99,6 +99,12 @@ public final class EventCodec {
                     "toolId", e.toolId() != null ? e.toolId() : ""));
             case AgentEvent.TodoUpdateEvent e -> new EventPayload("todo_update", Map.of(
                     "items", e.items() != null ? e.items() : List.of()));
+            case AgentEvent.CheckpointEvent e -> new EventPayload("checkpoint", Map.of(
+                    "id", e.id(),
+                    "recordCount", e.recordCount(),
+                    "userText", e.userText() != null ? e.userText() : "",
+                    "ts", e.ts(),
+                    "files", e.files() != null ? e.files() : List.of()));
         };
     }
 }

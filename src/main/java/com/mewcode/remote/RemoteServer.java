@@ -1220,6 +1220,15 @@ public class RemoteServer {
                             "waitMs", e.waitMs()
                     )));
                 }
+                case AgentEvent.CheckpointEvent e -> {
+                    broadcast(Map.of("type", "checkpoint", "data", Map.of(
+                            "id", e.id(),
+                            "recordCount", e.recordCount(),
+                            "userText", e.userText() != null ? e.userText() : "",
+                            "ts", e.ts(),
+                            "files", e.files() != null ? e.files() : List.of()
+                    )));
+                }
             }
         }
     }
