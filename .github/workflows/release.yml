@@ -69,6 +69,7 @@ jobs:
       # 没有时跳过并写 signing-skipped.txt，不阻断构建。
       - name: 打包 NSIS 安装包
         working-directory: desktop
+        shell: pwsh
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -78,7 +79,18 @@ jobs:
         # afterPack 会跳过——产出物就带着 Electron 默认图标和 38.x 版本号。
         # CI 上用 electron-builder 自己的 rcedit 路径（它会自动下载 winCodeSign），
         # 无签名凭据时只补图标/版本、不签名。
-        run: npm run dist -- --config.signAndEditExecutable=true
+        run: |
+          $ErrorActionPreference = 'Continue'
+          npm run dist -- --config.win.signAndEditExecutable=true 2>&1 | Tee-Object -FilePath dist.log
+          $code = $LASTEXITCODE
+          Write-Host "electron-builder exit: $code"
+          if ($code -ne 0) {
+            Write-Host '::group::electron-builder 输出末尾'
+            Get-Content dist.log -Tail 60 | ForEach-Object { Write-Host $_ }
+            Write-Host '::endgroup::'
+            Get-Content dist.log -Tail 15 | ForEach-Object { Write-Host "::error::$_" }
+            exit $code
+          }
 
       # README 承诺了「免安装版」zip，而 electron-builder 只出 nsis 安装包，
       # 这里把 nsis 中间产物 win-unpacked 打成便携版（7z 比 Compress-Archive 快一个量级）。
