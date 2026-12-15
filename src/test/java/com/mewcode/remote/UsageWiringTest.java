@@ -123,4 +123,40 @@ class UsageWiringTest {
         assertEquals(0, ((Number) totals.get("input")).intValue());
         assertEquals(0, ((Number) totals.get("output")).intValue());
     }
+
+    @Test
+    void reseedUsageTurnContinuesAfterExistingRows() throws Exception {
+        String wd = tempDir.toString();
+        RemoteServer first = server();
+        first.resetUsageRun();
+        first.recordUsage(wd, "s4", 100, 10);
+        first.recordUsage(wd, "s4", 200, 20);
+        first.recordUsage(wd, "s4", 300, 30);
+
+        // 模拟 /resume 切到 s4：新实例计数器从 0 开始，必须先按 sidecar 续号，
+        // 否则下一行 turn=1 会与历史行重号（/usage 出现重复 turn）。
+        RemoteServer resumed = server();
+        resumed.reseedUsageTurn(wd, "s4");
+        resumed.recordUsage(wd, "s4", 50, 5);
+
+        var rows = SessionManager.loadUsage(wd, "s4");
+        assertEquals(4, rows.size());
+        assertEquals(List.of(1, 2, 3, 4), rows.stream().map(SessionManager.UsageRecord::turn).toList());
+        assertEquals(50, rows.get(3).input());
+        assertEquals(5, rows.get(3).output());
+    }
+
+    @Test
+    void reseedUsageTurnStartsAtOneForEmptySession() throws Exception {
+        String wd = tempDir.toString();
+        RemoteServer server = server();
+        server.reseedUsageTurn(wd, "brand-new");
+        server.recordUsage(wd, "brand-new", 7, 3);
+
+        var rows = SessionManager.loadUsage(wd, "brand-new");
+        assertEquals(1, rows.size());
+        assertEquals(1, rows.get(0).turn());
+        assertEquals(7, rows.get(0).input());
+        assertEquals(3, rows.get(0).output());
+    }
 }

@@ -1195,6 +1195,10 @@ public class RemoteServer {
         // 重建对话
         conversation = SessionManager.rebuildConversation(messages);
         sessionId = targetId;
+        // /resume 不走 resetSession：这里必须自己续用量序号，否则会沿用上一个会话的
+        // 计数器，把目标会话 sidecar 里已占用的 turn 重新写一遍（/usage 出现重复 turn）。
+        resetUsageRun();
+        reseedUsageTurn(workDir, sessionId);
         if (agent != null) agent.setSessionId(sessionId);
         // 文件历史必须跟着换：否则之后回滚会截断/恢复上一个会话的记录与文件
         rebindFileHistory(sessionId);
@@ -1638,11 +1642,8 @@ public class RemoteServer {
         if (agent != null) agent.setSessionId(id);
         String workDir = System.getProperty("user.dir");
         todoStore.replace(SessionManager.loadTodos(workDir, id));
-        // 用量序号是会话级的：恢复/切换会话时从 sidecar 已有最大 turn 续号，
-        // 否则重启后第一次落盘会把 turn 从 1 重号（历史行的 turn 已占用）。
         resetUsageRun();
-        usageTurn = SessionManager.loadUsage(workDir, id).stream()
-                .mapToInt(SessionManager.UsageRecord::turn).max().orElse(0);
+        reseedUsageTurn(workDir, id);
         rebindFileHistory(id);
         // 切换/新建会话后对话是新的（或由 JSONL 重建），MCP 指令提醒需要在新会话里再注入一次
         rearmMcpInstructionsIfMissing();
@@ -1650,6 +1651,21 @@ public class RemoteServer {
         publish("commands", buildCommandList());
         publish("connected", Map.of("session", id, "cwd", workDir));
         publish("todo_update", Map.of("items", todoStore.items()));
+    }
+
+    /**
+     * 按会话 sidecar 已有最大 turn 续号（无 sidecar → 0，下一次落盘即 turn 1）。
+     *
+     * <p>用量序号是会话级的：{@link #resetSession}（启动恢复/切换/新建）与
+     * {@code /resume}（只换 {@code sessionId}、不走 resetSession 的路径）必须共用这里；
+     * 少一处续号就会沿用上一个会话的计数器，与目标会话历史行重号，{@code /usage} 出现重复 turn。
+     *
+     * <p>{@code workDir} 显式传入（而不是取 {@code user.dir}）让测试能把实例指向临时目录，
+     * 不用改 JVM 全局属性。
+     */
+    void reseedUsageTurn(String workDir, String id) {
+        usageTurn = SessionManager.loadUsage(workDir, id).stream()
+                .mapToInt(SessionManager.UsageRecord::turn).max().orElse(0);
     }
 
     /**
