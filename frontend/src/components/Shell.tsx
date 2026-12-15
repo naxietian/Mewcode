@@ -5,6 +5,8 @@
 import { AppShell, Badge, Box, Button, Group, Menu, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import { Fragment, useState, type ReactNode } from 'react';
 import { useSessionStore } from '../stores/session';
+import { SearchPanel, type SearchFn } from './SearchPanel';
+import type { SearchHit, SearchMatch } from '../types/protocol';
 
 export type LinkState = 'online' | 'reconnecting' | 'offline' | 'unauthorized';
 
@@ -35,6 +37,10 @@ export function Shell(props: {
   /** 观察窗：隐藏会改状态的操作，右键会话可开只读观察窗。 */
   readOnly?: boolean;
   onObserve?: (sessionId: string) => void;
+  /** 跨会话搜索命中：装配层负责切会话并跳到消息锚点。 */
+  onOpenSearchHit?: (hit: SearchHit, match: SearchMatch) => void;
+  /** 搜索请求注入（默认用 SearchPanel 内置的 api.search）。 */
+  onSearch?: SearchFn;
 }) {
   const sessions = useSessionStore((s) => s.sessions);
   const currentId = useSessionStore((s) => s.currentId);
@@ -81,6 +87,8 @@ export function Shell(props: {
       </AppShell.Header>
 
       <AppShell.Navbar p="xs">
+        {/* 左侧会话栏顶部：跨会话搜索（spec Task 9） */}
+        {props.onOpenSearchHit && <SearchPanel onOpen={props.onOpenSearchHit} search={props.onSearch} />}
         <Text size="xs" c="dimmed" mb="xs">
           会话
         </Text>

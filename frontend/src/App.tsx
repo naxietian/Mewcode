@@ -22,7 +22,15 @@ import { reduceTodos } from './stores/reduce';
 import { useUiStore } from './stores/ui';
 import { resolveColorScheme, theme } from './theme';
 import type { Answer } from './components/QuestionCard';
-import type { Checkpoint, CommandsPayload, ContextUsagePayload, Envelope, FilePreview } from './types/protocol';
+import type {
+  Checkpoint,
+  CommandsPayload,
+  ContextUsagePayload,
+  Envelope,
+  FilePreview,
+  SearchHit,
+  SearchMatch,
+} from './types/protocol';
 
 // 桌面壳用 nativeTheme 控制 prefers-color-scheme；浏览器可用 ?theme=light|dark 强制（压过 localStorage）。
 const requestedScheme = resolveColorScheme(new URLSearchParams(window.location.search).get('theme'));
@@ -33,6 +41,20 @@ const schemeProps =
 
 /** 主窗口把"当前会话"写在这里，观察窗靠它判断自己是否已不在主窗口（D3）。 */
 const ACTIVE_SESSION_KEY = 'mewcode.activeSession';
+
+/**
+ * 搜索结果跳转的高亮：仓库没有全局 CSS 文件（且本任务只允许改四个文件），
+ * 就在本文件里就地注入一次样式，块元素加 class 1.5s 即高亮。
+ */
+const JUMP_HIGHLIGHT_CLASS = 'mewcode-search-jump';
+let jumpHighlightStyleInjected = false;
+function ensureJumpHighlightStyle(): void {
+  if (jumpHighlightStyleInjected) return;
+  jumpHighlightStyleInjected = true;
+  const style = document.createElement('style');
+  style.textContent = `.${JUMP_HIGHLIGHT_CLASS}{outline:2px solid var(--mantine-color-yellow-5);outline-offset:2px;border-radius:6px;}`;
+  document.head.appendChild(style);
+}
 
 /**
  * 事件入口：待办走会话 store（整表替换），其余交给时间线 reducer。
@@ -90,6 +112,11 @@ export default function App() {
    */
   const [, setContextUsage] = useState<ContextUsagePayload | null>(null);
 
+  /** 搜索命中后的落点：等目标会话历史回放完成再滚动，避免切会话途中跳到旧时间线。 */
+  const [anchor, setAnchor] = useState<{ sessionId: string; record: number } | null>(null);
+  /** 当前 blocks 属于哪个会话：历史回放完成后才更新，作为「时间线已就绪」的信号。 */
+  const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
+
   // Ctrl+` 开关终端面板（spec AC-M4-C1）；只读观察窗不接管
   const readOnlyForKeys = observe.enabled;
   useEffect(() => {
@@ -128,6 +155,8 @@ export default function App() {
   const serverSessionRef = useRef<string | null>(null);
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
+  /** 时间线根节点：搜索跳转按块序号定位 DOM 用。 */
+  const timelineRef = useRef<HTMLDivElement>(null);
   /** 历史加载/检查点刷新定义在连接 effect 里（共享 cancelled 与 conn）；回滚在 effect 外复用，故用 ref 暴露。 */
   const loadHistoryRef = useRef<((sessionId: string) => Promise<void>) | null>(null);
   const refreshCheckpointsRef = useRef<((sessionId: string) => Promise<void>) | null>(null);
@@ -285,6 +314,7 @@ export default function App() {
         useStreamStore.getState().reset();
         useSessionStore.getState().setTodos([]);
         setUsage(null);
+        setLoadedSessionId(null);
         const history = await api.history(sessionId);
         if (cancelled) return;
         history.events.forEach((env) => ingestEvent(env));
@@ -308,8 +338,12 @@ export default function App() {
         setDecisions(settled);
         conn.start(history.seq);
         await refreshCheckpoints(sessionId);
+        // 历史 + 检查点都回放完：时间线现在确实是这个会话的 blocks 了
+        setLoadedSessionId(sessionId);
       } catch (e) {
         if (cancelled) return;
+        // 跳转失败就别留 pending 锚点，否则以后手动进这个会话会莫名滚动
+        setAnchor((pending) => (pending && pending.sessionId === sessionId ? null : pending));
         if (e instanceof ApiError && e.status === 401) {
           setLink('unauthorized');
           return;
@@ -360,6 +394,8 @@ export default function App() {
           setBanner('上一轮还在执行，等它结束再切换会话');
           // 切换没生效：把侧栏选中项退回服务端仍在跑的会话，否则界面与实际会话不一致
           if (serverSessionRef.current) setCurrent(serverSessionRef.current);
+          // 搜索跳转也一并放弃：切不过去就不该等它
+          setAnchor(null);
           return;
         }
         // 其他激活失败不在这里收尾：下面的 loadHistory 还会试着拉历史并接上实时流
@@ -376,6 +412,37 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, currentId]);
+
+  /**
+   * 搜索跳转落点：目标会话历史回放完（loadedSessionId 对齐）后，
+   * 取第一个 record >= 锚点的块滚到视口中间并高亮 1.5s；找不到只给提示。
+   */
+  useEffect(() => {
+    if (!anchor || anchor.sessionId !== currentId || loadedSessionId !== anchor.sessionId) return;
+    const index = blocks.findIndex((b) => typeof b.record === 'number' && b.record >= anchor.record);
+    setAnchor(null);
+    if (index < 0 || !revealBlock(index)) {
+      setBanner('已打开会话；该消息较早，请向上翻阅');
+    }
+    // revealBlock 每次渲染都是新函数，放进依赖只会无限重跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor, blocks, currentId, loadedSessionId]);
+
+  /**
+   * 按块序号定位时间线 DOM：Timeline 的 ScrollArea viewport > Stack > 每块一个子节点。
+   * 选择器依赖 Mantine 静态类名（版本锁在 package.json，升级 Mantine 时留意）。
+   */
+  function revealBlock(index: number): boolean {
+    const viewport = timelineRef.current?.querySelector<HTMLElement>('.mantine-ScrollArea-viewport');
+    const stack = viewport?.firstElementChild;
+    const el = stack?.children.item(index);
+    if (!(el instanceof HTMLElement)) return false;
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+    ensureJumpHighlightStyle();
+    el.classList.add(JUMP_HIGHLIGHT_CLASS);
+    window.setTimeout(() => el.classList.remove(JUMP_HIGHLIGHT_CLASS), 1500);
+    return true;
+  }
 
   async function handleSend(text: string) {
     if (observe.enabled) {
@@ -595,6 +662,16 @@ export default function App() {
     }
   }
 
+  /** 搜索命中：同会话直接落锚点；跨会话先切会话，等历史回放完由上面的 effect 落点。 */
+  function handleOpenSearchHit(hit: SearchHit, match: SearchMatch) {
+    if (observe.enabled) {
+      setBanner('观察窗只读，不能切换会话');
+      return;
+    }
+    setAnchor({ sessionId: hit.sessionId, record: match.record });
+    if (hit.sessionId !== currentId) setCurrent(hit.sessionId);
+  }
+
   return (
     <MantineProvider theme={theme} {...schemeProps}>
       <ErrorBoundary>
@@ -602,6 +679,8 @@ export default function App() {
           link={link}
           readOnly={observe.enabled}
           onObserve={(id) => void handleObserve(id)}
+          onOpenSearchHit={observe.enabled ? undefined : handleOpenSearchHit}
+          onSearch={api.search}
           onNewSession={() => void handleNewSession()}
           onExport={handleExport}
           terminalOpen={terminalOpen}
@@ -655,7 +734,7 @@ export default function App() {
               未活动：主窗口当前打开的是其他会话；切回本会话后恢复实时
             </Text>
           )}
-          <Box onClick={() => undefined} style={{ height: 'calc(100% - 40px)' }}>
+          <Box ref={timelineRef} onClick={() => undefined} style={{ height: 'calc(100% - 40px)' }}>
             <Timeline
               blocks={blocks}
               decisions={decisions}
