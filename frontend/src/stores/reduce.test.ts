@@ -165,3 +165,57 @@ describe('reduceTodos（整表替换）', () => {
     expect(reduceTodos(old, ev('stream_text', { text: 'x' }))).toBe(old);
   });
 });
+
+describe('reduceEvent（检查点 / 回退 / 用量）', () => {
+  it('checkpoint 事件生成检查点块并保留 id', () => {
+    const s = reduceEvent(
+      emptyStream(),
+      ev('checkpoint', { id: 3, recordCount: 7, userText: 'u', ts: 1, files: ['a.ts'] }),
+    );
+    expect(s.blocks).toHaveLength(1);
+    expect(s.blocks[0]?.kind).toBe('checkpoint');
+    expect(s.blocks[0]?.checkpoint).toEqual({
+      id: 3,
+      recordCount: 7,
+      userText: 'u',
+      ts: 1,
+      files: ['a.ts'],
+    });
+  });
+
+  it('rewind 丢弃该检查点之后的所有块，并在末尾留系统提示', () => {
+    let s = emptyStream();
+    s = reduceEvent(s, ev('checkpoint', { id: 0, recordCount: 2, userText: 'a', ts: 1, files: [] }));
+    s = reduceEvent(s, ev('replay_user', { text: '第二轮', record: 2 }));
+    s = reduceEvent(s, ev('replay_assistant', { text: '回答' }));
+    s = reduceEvent(
+      s,
+      ev('rewind', { id: 0, mode: 'code_and_conversation', userText: 'a', recordCount: 2 }),
+    );
+    expect(s.blocks.filter((b) => b.kind === 'checkpoint')).toHaveLength(1);
+    expect(s.blocks.some((b) => b.kind === 'user')).toBe(false);
+    expect(s.blocks[s.blocks.length - 1]?.kind).toBe('system');
+    expect(s.blocks[s.blocks.length - 1]?.text).toContain('已回退到此检查点');
+  });
+
+  it('rewind 找不到对应检查点时原样返回（容错）', () => {
+    const s = reduceEvent(emptyStream(), ev('replay_user', { text: 'x' }));
+    const after = reduceEvent(
+      s,
+      ev('rewind', { id: 99, mode: 'code_only', userText: '', recordCount: 0 }),
+    );
+    expect(after).toBe(s);
+  });
+
+  it('replay 帧保留 record 锚点，context_usage 不产生块', () => {
+    let s = reduceEvent(emptyStream(), ev('replay_user', { text: 'x', record: 5 }));
+    expect(s.blocks[0]?.record).toBe(5);
+    s = reduceEvent(s, ev('replay_assistant', { text: 'y', record: 6 }));
+    expect(s.blocks[1]?.record).toBe(6);
+    s = reduceEvent(s, ev('replay_user', { text: 'z' }));
+    expect(s.blocks[2]?.record).toBeUndefined();
+    const before = s.blocks.length;
+    s = reduceEvent(s, ev('context_usage', { used: 1, window: 2 }));
+    expect(s.blocks).toHaveLength(before);
+  });
+});

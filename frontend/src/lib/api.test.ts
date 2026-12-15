@@ -72,4 +72,57 @@ describe('api 客户端', () => {
     expect(h.seq).toBe(7);
     expect(h.events).toHaveLength(1);
   });
+
+  it('listCheckpoints / previewCheckpoint / usage 走会话子路径并解包', async () => {
+    const calls = mockFetch(({ url }) => {
+      if (url.endsWith('/checkpoints')) {
+        return json({ checkpoints: [{ id: 3, recordCount: 7, userText: 'u', ts: 1, files: [] }] });
+      }
+      if (url.endsWith('/preview')) {
+        return json({ userText: 'u', recordCount: 7, files: [{ path: 'a.ts', status: 'modified' }] });
+      }
+      return json({ turns: [{ turn: 1, input: 10, output: 2 }], totals: { input: 10, output: 2 } });
+    });
+    const api = createApi('t');
+
+    const cps = await api.listCheckpoints('s 1');
+    expect(calls[0]?.url).toBe('/sessions/s%201/checkpoints');
+    expect(cps[0]?.id).toBe(3);
+
+    const preview = await api.previewCheckpoint('s 1', 3);
+    expect(calls[1]?.url).toBe('/sessions/s%201/checkpoints/3/preview');
+    expect(preview.files[0]?.status).toBe('modified');
+
+    const usage = await api.usage('s 1');
+    expect(calls[2]?.url).toBe('/sessions/s%201/usage');
+    expect(usage.totals.input).toBe(10);
+  });
+
+  it('rewindSession 以 JSON POST 提交 id 与 mode', async () => {
+    const calls = mockFetch(() => json({ changedFiles: ['a.ts'], truncatedRecords: 2, mode: 'code_only' }));
+    const api = createApi('t');
+    const result = await api.rewindSession('s 1', 0, 'code_only');
+    expect(calls[0]?.url).toBe('/sessions/s%201/rewind');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ id: 0, mode: 'code_only' });
+    expect(result.truncatedRecords).toBe(2);
+  });
+
+  it('search 带 q 与可选 limit 并解包 results', async () => {
+    const calls = mockFetch(() =>
+      json({
+        results: [
+          { sessionId: 's1', title: 't', mtime: 1, matches: [{ role: 'user', snippet: 'x', record: 0 }] },
+        ],
+      }),
+    );
+    const api = createApi('t');
+
+    const hits = await api.search('回滚');
+    expect(calls[0]?.url).toBe('/search?q=%E5%9B%9E%E6%BB%9A');
+    expect(hits[0]?.sessionId).toBe('s1');
+
+    await api.search('回滚', 5);
+    expect(calls[1]?.url).toBe('/search?q=%E5%9B%9E%E6%BB%9A&limit=5');
+  });
 });

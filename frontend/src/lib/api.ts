@@ -1,4 +1,14 @@
-import type { ApprovalsResponse, Envelope, HealthzResponse, SessionInfo } from '../types/protocol';
+import type {
+  ApprovalsResponse,
+  Checkpoint,
+  CheckpointPreview,
+  Envelope,
+  HealthzResponse,
+  RewindResult,
+  SearchHit,
+  SessionInfo,
+  UsageReport,
+} from '../types/protocol';
 
 export class ApiError extends Error {
   constructor(
@@ -34,6 +44,11 @@ export interface ApiClient {
   settleApproval(id: string, response: string, feedback?: string): Promise<SettleResult>;
   listMessages(): Promise<Envelope[]>;
   history(sessionId: string): Promise<HistoryResponse>;
+  listCheckpoints(sessionId: string): Promise<Checkpoint[]>;
+  previewCheckpoint(sessionId: string, id: number): Promise<CheckpointPreview>;
+  rewindSession(sessionId: string, id: number, mode: string): Promise<RewindResult>;
+  search(q: string, limit?: number): Promise<SearchHit[]>;
+  usage(sessionId: string): Promise<UsageReport>;
 }
 
 export function createApi(token: string, baseUrl = ''): ApiClient {
@@ -104,5 +119,34 @@ export function createApi(token: string, baseUrl = ''): ApiClient {
 
     history: (sessionId: string) =>
       request<HistoryResponse>(`/sessions/${encodeURIComponent(sessionId)}/messages`),
+
+    listCheckpoints: async (sessionId: string) => {
+      const { checkpoints } = await request<{ checkpoints: Checkpoint[] }>(
+        `/sessions/${encodeURIComponent(sessionId)}/checkpoints`,
+      );
+      return checkpoints;
+    },
+
+    previewCheckpoint: (sessionId: string, id: number) =>
+      request<CheckpointPreview>(
+        `/sessions/${encodeURIComponent(sessionId)}/checkpoints/${encodeURIComponent(String(id))}/preview`,
+      ),
+
+    rewindSession: (sessionId: string, id: number, mode: string) =>
+      request<RewindResult>(`/sessions/${encodeURIComponent(sessionId)}/rewind`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, mode }),
+      }),
+
+    search: async (q: string, limit?: number) => {
+      const params = new URLSearchParams({ q });
+      if (limit != null) params.set('limit', String(limit));
+      const { results } = await request<{ results: SearchHit[] }>(`/search?${params.toString()}`);
+      return results;
+    },
+
+    usage: (sessionId: string) =>
+      request<UsageReport>(`/sessions/${encodeURIComponent(sessionId)}/usage`),
   };
 }

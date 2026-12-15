@@ -26,6 +26,9 @@ export type EventType =
   | 'clear'
   | 'replay_user'
   | 'replay_assistant'
+  | 'checkpoint'
+  | 'rewind'
+  | 'context_usage'
   | 'command_error'
   | 'resync_required'
   | 'todo_update'
@@ -114,6 +117,73 @@ export interface AskUserPayload {
 export interface UsagePayload {
   inputTokens: number;
   outputTokens: number;
+}
+
+/** 时间线检查点事件（events.md v1.4）。 */
+export interface CheckpointPayload {
+  id: number;
+  recordCount: number;
+  userText: string;
+  ts: number;
+  files: string[];
+}
+
+/** 回滚完成事件（events.md v1.4）。 */
+export interface RewindPayload {
+  id: number;
+  mode: string;
+  userText: string;
+  recordCount: number;
+}
+
+/** 上下文用量事件（events.md v1.4）。 */
+export interface ContextUsagePayload {
+  used: number;
+  window: number;
+}
+
+/** 检查点（GET /sessions/{id}/checkpoints 列表项，与 CheckpointPayload 同构）。 */
+export interface Checkpoint {
+  id: number;
+  recordCount: number;
+  userText: string;
+  ts: number;
+  files: string[];
+}
+
+export interface FilePreview {
+  path: string;
+  status: 'modified' | 'deleted' | 'created';
+}
+
+export interface CheckpointPreview {
+  userText: string;
+  recordCount: number;
+  files: FilePreview[];
+}
+
+export interface RewindResult {
+  changedFiles: string[];
+  truncatedRecords: number;
+  mode: string;
+}
+
+export interface SearchMatch {
+  role: string;
+  snippet: string;
+  record: number;
+}
+
+export interface SearchHit {
+  sessionId: string;
+  title: string;
+  mtime: number;
+  matches: SearchMatch[];
+}
+
+export interface UsageReport {
+  turns: { turn: number; input: number; output: number }[];
+  totals: { input: number; output: number };
 }
 
 export interface ErrorPayload {

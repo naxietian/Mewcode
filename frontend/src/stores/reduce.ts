@@ -7,7 +7,7 @@
  * - permission_request / ask_user 各成一张卡，答完由会话层移出 pending
  * - clear 清空；控制类事件（connected/turn_complete/usage…）不产生块
  */
-import type { Envelope, FileChangePayload, Question, TodoItem } from '../types/protocol';
+import type { Checkpoint, Envelope, FileChangePayload, Question, TodoItem } from '../types/protocol';
 
 export type BlockKind =
   | 'user'
@@ -19,6 +19,7 @@ export type BlockKind =
   | 'error'
   | 'compact'
   | 'retry'
+  | 'checkpoint'
   | 'system';
 
 export interface Block {
@@ -37,6 +38,9 @@ export interface Block {
   questions?: Question[];
   retry?: { reason: string; waitMs: number };
   fileChange?: FileChangePayload;
+  checkpoint?: Checkpoint;
+  /** 历史回放帧在会话 jsonl 中的记录下标（搜索跳转锚点）。 */
+  record?: number;
 }
 
 export interface StreamState {
@@ -49,6 +53,17 @@ export function emptyStream(blocks: Block[] = []): StreamState {
 }
 
 const TODO_STATUSES = new Set(['pending', 'in_progress', 'completed']);
+
+const REWIND_MODE_LABELS: Record<string, string> = {
+  code_and_conversation: '恢复代码和对话',
+  conversation_only: '只恢复对话',
+  code_only: '只恢复代码',
+};
+
+function modeLabel(mode: unknown): string {
+  const key = String(mode ?? '');
+  return REWIND_MODE_LABELS[key] ?? key;
+}
 
 /**
  * 待办事件 → 整表替换（spec B1：一次调用即整表替换，不做增量合并）。
@@ -119,6 +134,7 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
     case 'turn_complete':
     case 'loop_complete':
     case 'usage':
+    case 'context_usage':
     case 'pong':
       return state;
     case 'tool_use':
@@ -182,9 +198,44 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
       return push(state, { kind: 'system', text });
     }
     case 'replay_user':
-      return push(state, { kind: 'user', text: String(d.text ?? '') });
+      return push(state, {
+        kind: 'user',
+        text: String(d.text ?? ''),
+        record: typeof d.record === 'number' ? d.record : undefined,
+      });
     case 'replay_assistant':
-      return push(state, { kind: 'assistant', text: String(d.text ?? '') });
+      return push(state, {
+        kind: 'assistant',
+        text: String(d.text ?? ''),
+        record: typeof d.record === 'number' ? d.record : undefined,
+      });
+    case 'checkpoint':
+      return push(state, {
+        kind: 'checkpoint',
+        checkpoint: {
+          id: Number(d.id),
+          recordCount: Number(d.recordCount),
+          userText: String(d.userText ?? ''),
+          ts: Number(d.ts),
+          files: Array.isArray(d.files) ? d.files.map(String) : [],
+        },
+      });
+    case 'rewind': {
+      // 找到同 id 的最后一块检查点，截断到它（含），再补一条系统提示。
+      // 找不到 → 原样返回：服务端重放时前端可能先收到 rewind，容错。
+      const targetId = Number(d.id);
+      let cut = -1;
+      for (let i = state.blocks.length - 1; i >= 0; i--) {
+        const block = state.blocks[i];
+        if (block.kind === 'checkpoint' && block.checkpoint?.id === targetId) {
+          cut = i;
+          break;
+        }
+      }
+      if (cut < 0) return state;
+      const truncated: StreamState = { blocks: state.blocks.slice(0, cut + 1), nextId: state.nextId };
+      return push(truncated, { kind: 'system', text: `已回退到此检查点（${modeLabel(d.mode)}）` });
+    }
     case 'clear':
       return emptyStream();
     default:
