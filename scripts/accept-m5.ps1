@@ -1,4 +1,4 @@
-﻿# 阶段 5（m5）D 方向验收脚本（accept-m5.ps1）
+# 阶段 5（m5）D 方向验收脚本（accept-m5.ps1）
 # 模型无关冒烟：只验 v1.4 新增 REST 端点的状态码/字段，不触发真实模型调用。
 # 用法：
 #   pwsh -NoProfile -File scripts/accept-m5.ps1
@@ -80,16 +80,38 @@ Step '2/6 启动 jar + 读取 token + healthz' {
   if ($health -ne '200') { throw "healthz=$health" }
   Write-Host "token OK，port=$($script:port)，healthz=200"
   # 取当前活动会话 id（GET /sessions 实际返回数组；兼容旧对象形态）
-  $raw = & curl.exe -s --max-time 10 -H "Authorization: Bearer $script:token" "http://127.0.0.1:$($script:port)/sessions"
-  $parsed = $raw | ConvertFrom-Json
-  if ($parsed -is [array]) { $arr = @($parsed) }
-  elseif ($parsed -and $null -ne $parsed.sessions) { $arr = @($parsed.sessions) }
-  else { $arr = @($parsed) }
-  $arr = @($arr | Where-Object { $_ })
-  $cur = @($arr | Where-Object { $_.current } | Select-Object -First 1)
-  if (-not $cur) { $cur = @($arr | Select-Object -First 1) }
-  if (-not $cur -or -not $cur.sessionId) { throw '服务端没有会话，无法验证 rewind 的 410 分支' }
-  $script:sid = $cur.sessionId
+  # 注意：会话目录可能正被桌面端写入，读到的列表偶尔不可解析或为空；
+  # 这里做「重试 → 正则兜底 → 新建会话」三级降级，避免 sid 为空把 3/6、6/6 级联成 404。
+  $sid = $null
+  for ($attempt = 1; $attempt -le 3 -and -not $sid; $attempt++) {
+    $raw = & curl.exe -s --max-time 10 -H "Authorization: Bearer $script:token" "http://127.0.0.1:$($script:port)/sessions"
+    try {
+      $parsed = $raw | ConvertFrom-Json
+      if ($parsed -is [array]) { $arr = @($parsed) }
+      elseif ($parsed -and $null -ne $parsed.sessions) { $arr = @($parsed.sessions) }
+      else { $arr = @($parsed) }
+      $arr = @($arr | Where-Object { $_ })
+      $cur = @($arr | Where-Object { $_.current } | Select-Object -First 1)
+      if (-not $cur) { $cur = @($arr | Select-Object -First 1) }
+      if ($cur -and $cur.sessionId) { $sid = [string]$cur.sessionId }
+    } catch {
+      Write-Host "  会话列表解析失败（第 $attempt 次）：$($_.Exception.Message)"
+    }
+    if (-not $sid) {
+      # 正则兜底：直接从原文抓 sessionId（字段名是 sessionId，不是 id）
+      $m = [regex]::Match([string]$raw, '"sessionId"\s*:\s*"([^"]+)"')
+      if ($m.Success) { $sid = $m.Groups[1].Value }
+    }
+    if (-not $sid) { Start-Sleep -Milliseconds 500 }
+  }
+  if (-not $sid) {
+    # 最后兜底：让服务端新建一个会话（空闲会话不落盘也能用于只读端点）
+    $created = & curl.exe -s --max-time 10 -X POST -H "Authorization: Bearer $($script:token)" -H 'Content-Type: application/json' --data '{}' "http://127.0.0.1:$($script:port)/sessions"
+    $m = [regex]::Match([string]$created, '"(?:sessionId|id)"\s*:\s*"([^"]+)"')
+    if ($m.Success) { $sid = $m.Groups[1].Value; Write-Host "新建会话：$sid" }
+  }
+  if (-not $sid) { throw '服务端没有可用会话，无法验证 rewind 的 410 分支' }
+  $script:sid = $sid
   Write-Host "session = $($script:sid)"
 }
 
