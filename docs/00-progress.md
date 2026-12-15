@@ -48,7 +48,7 @@
 - [x] 用量落盘：`.usage.jsonl` 侧车 + `GET /sessions/{id}/usage`（逐轮 + 累计，缺失时 200 空数据降级）；上下文占用条 + `context_usage` 事件。
 - [x] 压缩可视化：`compact` 事件带 `summaryChars / keepCount / beforeTokens / afterTokens`，时间线压缩分隔条；手动 `/compact` 成功改发事件而非 `system` 消息。
 - [x] 协议 v1.4（`events.md` §3.4、`transport.md` §5.5–5.7）+ `scripts/accept-m5.ps1`（模型无关冒烟）。
-- [x] 结论（一行）：D 方向四项（检查点/回滚、跨会话搜索、用量、压缩可视化）全部落地，前端 **153** 项 + 后端 gradle 套件全绿，协议升到 v1.4。
+- [x] 结论（一行）：D 方向四项（检查点/回滚、跨会话搜索、用量、压缩可视化）全部落地，前端 **155** 项（27 文件）+ 后端 gradle 全量 **450** 项（74 类）全绿，协议升到 v1.4。
 
 ## 阶段 3 收尾（2026-12-13，完成）
 
