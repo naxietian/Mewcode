@@ -49,6 +49,17 @@ function ensureJumpHighlightStyle(): void {
 }
 
 /**
+ * 搜索跳转定位：只认 Timeline 块根节点上的 data-record。
+ * 别按 Mantine ScrollArea 的内部层级（viewport > content > Stack）或子节点序号
+ * 取元素——Mantine 9 下 viewport.firstElementChild 是 content div，Stack 只有一个
+ * 子节点，序号 0 会拿到整个 Stack、1 以后全是 undefined。
+ */
+export function findRecordElement(viewport: HTMLElement | null, record: number): HTMLElement | null {
+  if (!viewport) return null;
+  return viewport.querySelector<HTMLElement>(`[data-record="${record}"]`);
+}
+
+/**
  * 事件入口：待办走会话 store（整表替换），其余交给时间线 reducer。
  * 放在模块级，避免 effect 依赖一个每次渲染都新建的闭包。
  */
@@ -352,6 +363,7 @@ export default function App() {
         setDecisions(settled);
         conn.start(history.seq);
         await refreshCheckpoints(sessionId);
+        if (cancelled) return;
         // 历史 + 检查点都回放完：时间线现在确实是这个会话的 blocks 了
         setLoadedSessionId(sessionId);
       } catch (e) {
@@ -433,9 +445,9 @@ export default function App() {
    */
   useEffect(() => {
     if (!anchor || anchor.sessionId !== currentId || loadedSessionId !== anchor.sessionId) return;
-    const index = blocks.findIndex((b) => typeof b.record === 'number' && b.record >= anchor.record);
+    const target = blocks.find((b) => typeof b.record === 'number' && b.record >= anchor.record)?.record;
     setAnchor(null);
-    if (index < 0 || !revealBlock(index)) {
+    if (typeof target !== 'number' || !revealBlock(target)) {
       setBanner('已打开会话；该消息较早，请向上翻阅');
     }
     // revealBlock 每次渲染都是新函数，放进依赖只会无限重跑
@@ -443,15 +455,19 @@ export default function App() {
   }, [anchor, blocks, currentId, loadedSessionId]);
 
   /**
-   * 按块序号定位时间线 DOM：Timeline 的 ScrollArea viewport > Stack > 每块一个子节点。
-   * 选择器依赖 Mantine 静态类名（版本锁在 package.json，升级 Mantine 时留意）。
+   * 按 record 号定位时间线里的块元素（Timeline 已把 data-record 放在每块根节点）。
+   * 找不到才算"该消息较早"；DOM 结构变化不再影响落点。滚动与高亮样式保持原样。
    */
-  function revealBlock(index: number): boolean {
-    const viewport = timelineRef.current?.querySelector<HTMLElement>('.mantine-ScrollArea-viewport');
-    const stack = viewport?.firstElementChild;
-    const el = stack?.children.item(index);
-    if (!(el instanceof HTMLElement)) return false;
-    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+  function revealBlock(record: number): boolean {
+    const viewport = timelineRef.current?.querySelector<HTMLElement>('.mantine-ScrollArea-viewport') ?? null;
+    const el = findRecordElement(viewport, record);
+    if (!el) return false;
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'center' });
+    } else if (viewport) {
+      // 没有 scrollIntoView 时退回按 offsetTop 滚到视口中部
+      viewport.scrollTop = Math.max(0, el.offsetTop - viewport.clientHeight / 2);
+    }
     ensureJumpHighlightStyle();
     el.classList.add(JUMP_HIGHLIGHT_CLASS);
     window.setTimeout(() => el.classList.remove(JUMP_HIGHLIGHT_CLASS), 1500);

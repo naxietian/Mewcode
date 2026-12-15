@@ -74,6 +74,26 @@ function BlockView(props: {
   readOnly: boolean;
 }) {
   const { block } = props;
+  return (
+    <Box
+      // 搜索跳转按块序号定位 DOM：别依赖 ScrollArea 内部层级，认这个属性就行。
+      data-record={typeof block.record === 'number' ? block.record : undefined}
+      data-block-id={block.id}
+    >
+      {renderBlockView(props)}
+    </Box>
+  );
+}
+
+function renderBlockView(props: {
+  block: Block;
+  decisions: Record<string, Decision>;
+  onDecide: (id: string, decision: Decision) => void;
+  onAnswer: (id: string, answers: Answer[]) => void;
+  onRewind: (checkpoint: Checkpoint, mode: string) => void;
+  readOnly: boolean;
+}) {
+  const { block } = props;
   switch (block.kind) {
     case 'user':
       return (
