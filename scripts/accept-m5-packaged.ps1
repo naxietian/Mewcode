@@ -24,8 +24,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $UnpackedDir) {
-  # release31 归档里只有 zip；默认优先用已解压目录，其次用打包刚产出的 win-unpacked
+  # 默认优先用最新归档里的已解压目录（release32 → release31），其次用打包刚产出的 win-unpacked
   $candidates = @(
+    (Join-Path $root 'desktop\release32\mewcode-0.1.1-win-unpacked'),
+    (Join-Path $root 'desktop\release31\mewcode-0.1.1-win-unpacked'),
     (Join-Path $root 'desktop\release31\win-unpacked'),
     (Join-Path $root 'desktop\release\win-unpacked')
   )
