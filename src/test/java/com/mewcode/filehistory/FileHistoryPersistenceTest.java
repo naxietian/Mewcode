@@ -74,14 +74,29 @@ class FileHistoryPersistenceTest {
     }
 
     @Test
-    void discardAfterUnknownIdDoesNotLowerNextId(@TempDir Path tempDir) throws Exception {
-        var fh = new FileHistory(tempDir.toString(), "s4");
-        fh.makeSnapshot(1, 2, "a");  // id=0
-        fh.makeSnapshot(2, 4, "b");  // id=1
-        fh.discardAfter(99);          // 不存在的 id
+    void discardAfterTruncatesAndReallocatesId() {
+        // 持久化关闭的内存模式：聚焦 discardAfter 的截断 / nextId 重分配语义
+        var fh = new FileHistory(null, null);
+        assertEquals(0L, fh.makeSnapshot(0, 0, "a").id());
+        assertEquals(1L, fh.makeSnapshot(1, 0, "b").id());
+        assertEquals(2L, fh.makeSnapshot(2, 0, "c").id());
 
-        // nextId 不应被降到 100 以下；下一个快照应得到 id=100（因为 maxRemaining=1, id+1=100 → max=100）
-        var snap = fh.makeSnapshot(3, 6, "c");
-        assertEquals(100L, snap.id());
+        fh.discardAfter(1);
+
+        // 截断：id=2 的快照被丢弃，id=0、1 保留
+        assertEquals(2, fh.size());
+        assertNull(fh.findSnapshot(2L));
+        assertNotNull(fh.findSnapshot(0L));
+        assertNotNull(fh.findSnapshot(1L));
+
+        // nextId 重置为被丢弃 id + 1（=2），新快照复用该 id
+        var snap = fh.makeSnapshot(3, 3, "d");
+        assertEquals(2L, snap.id());
+
+        // 重分配出的快照是最新快照，内容和位置都正确
+        List<FileHistory.Snapshot> all = fh.getSnapshots();
+        assertEquals(3, all.size());
+        assertEquals(2L, all.get(2).id());
+        assertEquals("d", all.get(2).userText());
     }
 }
