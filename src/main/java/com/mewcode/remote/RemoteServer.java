@@ -136,8 +136,11 @@ public class RemoteServer {
     private String instructionsContent = "";
     private String memoryContent = "";
     private volatile String mcpInstructions = "";
-    /** MCP 指令提醒的原文：提醒本身不在 JSONL 里，回滚/重建对话后要用它重新注入。 */
-    private String mcpInstructionSeed = "";
+    /**
+     * MCP 指令提醒的原文：提醒是内存消息、不写 JSONL，任何重建对话的路径（回滚 / resume / 切换会话）
+     * 之后都要用它补注入一次；{@link #rearmMcpInstructionsIfMissing()} 负责按需排队。
+     */
+    private volatile String mcpInstructionSeed = "";
     private final boolean enableCoordinatorMode;
     private final boolean forkDisabled;
 
@@ -437,9 +440,10 @@ public class RemoteServer {
                             // 检查点所属记录数（CODE_ONLY 时 truncatedRecords 恒为 0，不能当中继字段）
                             "recordCount", snapshot.recordCount()));
                     emitContextUsage();
-                    // 对话已按 JSONL 重建，MCP 指令提醒不在 JSONL 里 → 下一轮重新注入
-                    if (!mcpInstructionSeed.isEmpty()) mcpInstructions = mcpInstructionSeed;
-                    log("回滚检查点 %s session=%s mode=%s 文件=%d 保留记录=%d",
+                    // 对话已按 JSONL 重建，MCP 指令提醒不在 JSONL 里 → 下一轮重新注入；
+                    // CODE_ONLY 不动对话，提醒仍在历史里，重复 arm 会让下一轮追加第二份
+                    rearmMcpInstructionsIfMissing();
+                    log("回滚检查点 %s session=%s mode=%s 文件=%d 删除记录=%d",
                             checkpointId, targetId, result.mode().wire(),
                             result.changedFiles().size(), result.truncatedRecords());
                     ctx.json(Map.of(
@@ -1152,6 +1156,8 @@ public class RemoteServer {
         if (agent != null) agent.setSessionId(sessionId);
         // 文件历史必须跟着换：否则之后回滚会截断/恢复上一个会话的记录与文件
         rebindFileHistory(sessionId);
+        // 对话由 JSONL 重建，内存里的 MCP 指令提醒没了 → 下一轮补注入
+        rearmMcpInstructionsIfMissing();
 
         // 清除旧 UI 并重放消息
         broadcast(Map.of("type", "clear"));
@@ -1532,6 +1538,8 @@ public class RemoteServer {
         String workDir = System.getProperty("user.dir");
         todoStore.replace(SessionManager.loadTodos(workDir, id));
         rebindFileHistory(id);
+        // 切换/新建会话后对话是新的（或由 JSONL 重建），MCP 指令提醒需要在新会话里再注入一次
+        rearmMcpInstructionsIfMissing();
         hub = hubs.forSession(id);
         publish("commands", buildCommandList());
         publish("connected", Map.of("session", id, "cwd", workDir));
@@ -1553,6 +1561,18 @@ public class RemoteServer {
                 if (tool instanceof com.mewcode.tool.impl.WriteFileTool wf) wf.setFileHistory(fileHistory);
             }
         }
+    }
+
+    /**
+     * 对话被重建（回滚 / resume / 切换会话）后按需重新排队 MCP 指令提醒：它只是内存消息、
+     * 不写 JSONL，重建后自然丢失；但如果历史里还留着（例如 CODE_ONLY 回滚），再排队会让下一轮
+     * 追加重复的一份。所以以「历史里没有该提醒」为准，重复注入比提示缺失更难排查。
+     */
+    private void rearmMcpInstructionsIfMissing() {
+        String seed = mcpInstructionSeed;
+        if (seed.isEmpty()) return;
+        if (conversation.hasReminderContaining("# MCP Server Instructions")) return;
+        mcpInstructions = seed;
     }
 
     // ────────────────────────────────────────────────────────────────────
