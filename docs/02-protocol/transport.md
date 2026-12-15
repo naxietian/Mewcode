@@ -121,9 +121,15 @@ POST /messages
 - `GET /sessions` → **JSON 数组** `[ {sessionId, title, updatedAt, messageCount, current} ]`（v1.4 勘误：实现返回数组、无 `currentId` 外层对象；`current` 标记服务端当前激活的会话，无当前会话时把活动会话补在首位）。
 - `GET /sessions/{id}/messages` → 本进程缓冲的历史事件（与 SSE 同结构、带 `seq`，可直接 `apply` 回放）；额外带 `settledPermissions`（id → `allow`/`deny`）与 `settledQuestions`（id → `answered`），供前端把刷新前的旧审批/追问卡置灰。
 - `POST /sessions` → 新建会话 `{ "sessionId": "…", "seq": 0 }`；执行中返回 409 `busy`。
-- `POST /sessions/{id}/activate` → 切到该会话并回放历史 `{ "sessionId": "…", "seq": n }`；执行中 409 `busy`；**目标会话没有落盘消息时按"新建同 id 空会话"处理**（2026-12-11 改：先前 404 会让前端在"新建后没发消息就切走/重启"时卡住）。切换后下行会先发 `commands`、`connected`，再发 `replay_user` / `replay_assistant`（v1 工具块不回放）。
+- `POST /sessions/{id}/activate` → 切到该会话并回放历史 `{ "sessionId": "…", "seq": n }`；执行中 409 `busy`；**目标会话没有落盘消息时按"新建同 id 空会话"处理**（2026-12-11 改：先前 404 会让前端在"新建后没发消息就切走/重启"时卡住）。切换后下行会先发 `commands`、`connected`，再发 `replay_user` / `replay_assistant`、工具 `tool_use` / `tool_result` 与按记录位置补发的 `checkpoint`（v1.4 起工具块也回放，见下条）。
 - **存储来源**：列表与 activate 都读项目目录下 `.mewcode/sessions/<id>.jsonl`（每行一条消息；空文件/坏行跳过，不占列表）。远程服务只读这份文件，写入仍由 Agent 落盘。
 - activate 会把磁盘消息转成 `replay_user` / `replay_assistant` 以及工具 `tool_use` / `tool_result` 帧灌入当前会话总线，因此 `GET .../messages` 返回的是"激活后的缓冲"，与 SSE 同构。v1.4 起回放帧带 `record` 锚点（0-based，见 events.md §3.4.3），并按记录位置补发 `checkpoint` 帧；`compact` / `usage` / `context_usage` 不重放（events.md §3.4.4）。
+
+### 5.3.2 `/clear` 与 `/resume`（输入框斜杠命令，无 REST 响应体）
+
+- `/clear` 是**新会话**而不是"清空视图"：服务端分配新 `sessionId`（`SessionManager.newId()`），对话、用量序号、检查点记录空间全部从 0 重新开始；旧会话文件原样保留、可 `/resume` 回来（TUI 同语义）。旧总线上先发 `clear`、再发 `connected{session: 新 id}`，前端据此切 `currentId` 并重连；`POST /messages` 仍只回 `{ "accepted": true }`。
+- `/resume <n|session-id>` 与 `activate` 走**同一条回放路径**（`switchToSession` → `replayFrames`）：`text` 键 + `record` 锚点、`tool_use`/`tool_result`、`checkpoint` 完全一致；同时切事件总线，`GET /sessions/{id}/messages` 与后续实时 SSE 都指向目标会话。对当前会话重复 `/resume` 与 activate 一样不重建、不重放。
+- 两条命令的新会话 id 都通过旧总线上的 `connected` 事件下发（前端只认主窗口，观察窗不跟随）。
 
 ### 5.3.1 工具输出流（`tool_output_chunk`）
 
@@ -134,7 +140,7 @@ POST /messages
 
 ### 5.4 通用
 
-- 所有响应 `Content-Type: application/json`；错误体 `{ "code": "...", "message": "..." }`（见 events.md §7）。
+- 所有响应 `Content-Type: application/json`。**已实现的 REST 错误体统一是 `{ "error": "<snake_case>" }`**（`busy` / `wrong_session` / `invalid_checkpoint_id` / `invalid_mode` / `snapshot_expired` / `unknown_session` / `content_required` / `already_settled` / `search_failed`），不带 `message`；401 由 Javalin 默认错误体渲染。events.md §7 的 `{code, message}` 表是 v1 设计稿、实现未采用，新增端点一律按 `{error}` 形态。
 - 不接受 `text/plain` 隐式转换；缺 `Content-Type` 视为 400。
 
 ### 5.5 检查点与回滚（v1.4 新增）
@@ -150,6 +156,10 @@ POST /messages
   - 409 → `{ "error": "busy" }`（正在执行回合）或 `{ "error": "wrong_session" }`（目标不是当前活动会话；回滚只作用于活动会话）。
   - 410 → `{ "error": "snapshot_expired" }`（检查点不存在/已过期）。
 - 执行顺序固定：先截断对话并重建上下文，再回滚文件，最后丢弃该检查点之后的快照（`code_only` 也不允许再回到"未来"）；代码回滚失败只影响 `changedFiles`，对话已停在检查点。
+- 已知限制（v1.4 终审记录，本迭代不修）：
+  - 检查点 `recordCount` 取会话 JSONL 的**物理非空行数**：正常等于 `loadSession` 记录下标，`max_tokens` 恢复写入空 assistant 记录时会漂移（events.md §3.4.3）。
+  - `rewind` 只截断会话 JSONL 与检查点快照，**不回滚 `.usage.jsonl`**：回滚后 `/usage` 累计值仍含被截掉轮次。
+  - 新增的检查点/预览/回滚/用量/搜索端点不校验 `sessionId` 的路径合法性，会话 id 直接在 sessions 目录下解析：存在理论上的路径穿越读面，但只能读到会话 JSONL/快照，攻击面窄。
 
 ### 5.6 用量（v1.4 新增）
 

@@ -65,7 +65,7 @@
 | `retry` | `reason`, `waitMs` | LLM 重试提示 |
 | `system` | `message` | 系统提示文本 |
 | `command_done` | `{}` | 命令执行完成（替代超时猜测） |
-| `clear` | `{}` | 清空当前会话视图 |
+| `clear` | `{}` | 清空当前会话视图并切到**新会话**：服务端给 `/clear` 分配新 `sessionId`（新记录空间/新事件总线），旧会话文件原样保留、可 `/resume` 回来。旧总线上紧接着还会下发一条 `connected`（新会话 id），前端据此切换（transport.md §5.3.2） |
 | `replay_user` / `replay_assistant` | `text`, `record` | 历史回放（实现与前端均按 `text`，旧写 `content` 已更正）；`record` 为 0-based 记录下标（§3.4.3） |
 | `pong` | `{}` | 应用层心跳应答 |
 
@@ -110,11 +110,14 @@
 - 下标空间 = `SessionManager.loadSession` 返回的记录列表（从 0 开始）：读会话 JSONL 时跳过空行、坏行、**既无文本又无工具块**的记录，所以**不是 JSONL 物理行号**。
 - 检查点的 `recordCount`、回放帧的 `record`、搜索命中的 `record` 全部同一口径。
 - 搜索命中的 `record` 可能指向工具/系统记录：它们没有独立的可见块，前端跳转按"第一个 `record >= 命中值` 的块"定位，落点通常是后一条用户/助手消息；命中片段仍在搜索面板展示。
+- **已知漂移**：写入检查点时取的是会话 JSONL 的**物理非空行数**；正常情况下它等于 `loadSession` 下标，但 `max_tokens` 恢复可能多写空 assistant 记录（`loadSession` 会跳过），此时 `recordCount` 会略大于真实下标，检查点在时间线上的插入位置也跟着后移同样行数。
 
 #### 3.4.4 回放限制
 
 - `GET /sessions/{id}/messages` 只返回**本进程 SSE 环形缓冲**；进程重启后缓冲为空。
 - 重启后首次激活/恢复会话时，服务端从磁盘重放 `replay_*`、`tool_use`/`tool_result` 与 `checkpoint`，但**不重放** `compact` / `usage` / `context_usage`（这些帧只存在于进程内缓冲，未落盘）。因此刷新后压缩分隔条与上下文占用条会消失，这是已知取舍；`/usage` 的累计值来自 `.usage.jsonl` 侧车，重启后仍在（见 [transport.md](transport.md) §5.6）。
+- **`/resume` 与 activate 是同一条回放路径**：输入框里的 `/resume <n|id>` 走 `RemoteServer.switchToSession` → `replayFrames`，与 `POST /sessions/{id}/activate`、重启后首次激活完全一致——消息帧用 `text` 键、带 0-based `record` 锚点，按序回放 `tool_use`/`tool_result`，并在 `recordCount` 对应消息之前补发 `checkpoint`。`/resume` 还会切换事件总线（`GET /sessions/{id}/messages` 与之后的实时 SSE 都指向目标会话），并通过旧总线上的 `clear` + `connected`（新会话 id）通知客户端重连；对当前会话重复 `/resume` 与 activate 一样不重建/不重放。
+- 回放帧的生成是纯逻辑（`RemoteServer.replayFrames`），由 `RemoteReplayTest` 锁住 `text` 键、`record` 锚点、检查点插入位置与工具帧顺序，防止再次出现"Web UI `/resume` 空块"这类跨端口径分叉。
 
 ## 4. 上行指令
 
@@ -182,7 +185,7 @@ pending ─────────┤
 | v1.1 | 2026-12-13 | 新增下行 `todo_update`（阶段 4 待办面板）；其余不变，旧客户端忽略未知 type 即可 |
 | v1.2 | 2026-12-14 | `mode`（计划模式进入/退出）落地并为前端徽章所依赖；`tool_output_chunk` 接上 Bash 流式产生点 |
 | v1.3 | 2026-12-14 | 终审对齐：`connected` 删 `serverVersion`；`replay_*` 字段 `content`→`text`；`ask_user` 明确为 `options: string[]`；`permission_request` 去掉未实现的 `expiresAt`；`terminal_*` 移出租留区并指向 transport §10 |
-| v1.4 | 2026-12-15 | 阶段 5 D 方向：新增 `checkpoint`/`rewind`，`context_usage` 转已实现（§3.4）；`compact` 加 `summaryChars/keepCount/beforeTokens/afterTokens`；`replay_user`/`replay_assistant` 与回放期 `tool_use`/`tool_result` 加 `record` 锚点 |
+| v1.4 | 2026-12-15 | 阶段 5 D 方向：新增 `checkpoint`/`rewind`，`context_usage` 转已实现（§3.4）；`compact` 加 `summaryChars/keepCount/beforeTokens/afterTokens`；`replay_user`/`replay_assistant` 与回放期 `tool_use`/`tool_result` 加 `record` 锚点。终审勘误（同日）：`/resume` 回放与 activate 同路径（§3.4.4）；`/clear` 改为新会话语义（`clear` 行）；补 `recordCount` 物理行数漂移限制（§3.4.3） |
 
 ## 附录：Java 侧对照（非规范，仅供实现参考）
 

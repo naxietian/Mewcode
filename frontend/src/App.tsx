@@ -25,6 +25,7 @@ import type { Answer } from './components/QuestionCard';
 import type {
   Checkpoint,
   CommandsPayload,
+  ConnectedPayload,
   ContextUsagePayload,
   Envelope,
   SearchHit,
@@ -246,6 +247,23 @@ export default function App() {
       token,
       sessionId: observe.enabled ? (observe.sessionId ?? undefined) : undefined,
       onEvent: (env) => {
+        if (env.type === 'connected') {
+          // /resume 与 /clear 会在服务端换会话（新 sessionId / 新事件总线），并把当前会话
+          // 通过旧总线上的 connected 广播过来。主窗口据此切 currentId → 触发下面的 effect
+          // 重新拉历史并重连到新总线；观察窗固定跟随被观察会话，不跟随服务端活动会话。
+          const session = (env.data as Partial<ConnectedPayload> | null)?.session;
+          if (
+            !observe.enabled &&
+            typeof session === 'string' &&
+            session.length > 0 &&
+            session !== currentId
+          ) {
+            // 服务端已经切过去了：记下来，避免下面的 effect 再发一次多余的 activate
+            serverSessionRef.current = session;
+            setCurrent(session);
+          }
+          return;
+        }
         if (env.type === 'commands') {
           const payload = env.data as unknown as CommandsPayload;
           setCommands((payload.commands ?? []).map((c) => ({ name: c.name, description: c.description ?? '' })));

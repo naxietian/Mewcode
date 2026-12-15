@@ -62,6 +62,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 
 /**
  * Remote Control 服务器，桥接 Agent 事件和 WebSocket 客户端。
@@ -997,8 +998,19 @@ public class RemoteServer {
                 case LOCAL_UI -> {
                     switch (name) {
                         case "clear" -> {
-                            conversation = new ConversationManager();
-                            broadcast(Map.of("type", "clear"));
+                            // 与 TUI 一致（MewCodeModel 的 /clear）：开一个真正的新会话，而不是
+                            // 只清内存对话。沿用旧 sessionId 继续写同一个 JSONL 会把 pre-clear
+                            // 记录留在记录空间里——clear 之后创建的检查点按含旧记录的物理行数
+                            // 定位，回滚到它时 truncateTo(N) 是 no-op、rebuildConversation 又把
+                            // 清空的对话复活。旧会话文件原样保留，仍可 /resume 回来。
+                            String workDir = System.getProperty("user.dir");
+                            SseHub previousHub = hub;
+                            resetSession(SessionManager.newId(), null);
+                            // 仍挂在旧总线上的客户端：先清屏，再把新会话 id 告诉它。前端收到
+                            // connected 后切 currentId → 拉新会话历史并重连到新总线。
+                            previousHub.publish("clear", Map.of());
+                            previousHub.publish("connected",
+                                    Map.of("session", sessionId, "cwd", workDir));
                         }
                         case "compact" -> {
                             handleCompact();
@@ -1199,54 +1211,35 @@ public class RemoteServer {
             return;
         }
 
-        // 重建对话
-        conversation = SessionManager.rebuildConversation(messages);
-        sessionId = targetId;
-        // /resume 不走 resetSession：这里必须自己续用量序号，否则会沿用上一个会话的
-        // 计数器，把目标会话 sidecar 里已占用的 turn 重新写一遍（/usage 出现重复 turn）。
-        resetUsageRun();
-        reseedUsageTurn(workDir, sessionId);
-        if (agent != null) agent.setSessionId(sessionId);
-        // 文件历史必须跟着换：否则之后回滚会截断/恢复上一个会话的记录与文件
-        rebindFileHistory(sessionId);
-        // 对话由 JSONL 重建，内存里的 MCP 指令提醒没了 → 下一轮补注入
-        rearmMcpInstructionsIfMissing();
+        // 回放必须与 activate / 重启恢复完全同一条路径：switchToSession 先给当前会话的事件
+        // 流留档，再换 sessionId/对话/文件历史/事件总线，最后把目标会话历史以 replay_*
+        // （text 键 + 0-based record 锚点）、tool_use/tool_result 与 checkpoint 帧灌进新总线。
+        // 旧实现自己 broadcast 一版 {"content": ...} 且不换 hub：前端 reduce 只读 text，
+        // Web UI 的 /resume 因此显示空块；GET /messages 与之后的实时 SSE 也还指向上一个会话。
+        SseHub previousHub = hub;
+        if (!targetId.equals(sessionId)) {
+            switchToSession(targetId, messages);
+        }
+        if (previousHub != hub) {
+            // 仍挂在旧总线上的客户端：先清屏，再告知当前会话已变成 targetId。前端收到
+            // connected 后 setCurrent → 重新 activate（已是当前会话，no-op）+ 拉
+            // /messages 重放 + 连新总线，不需要自己理解重放帧。
+            previousHub.publish("clear", Map.of());
+            previousHub.publish("connected",
+                    Map.of("session", sessionId, "cwd", workDir));
+        }
 
-        // 清除旧 UI 并重放消息
-        broadcast(Map.of("type", "clear"));
         var scan = SessionManager.findLastCompactBoundary(messages);
-        List<SessionManager.SessionMessage> replay;
-        if (scan.found()) {
-            replay = new ArrayList<>();
-            replay.add(new SessionManager.SessionMessage("user", scan.boundary().summary(), 0));
-            for (var k : scan.boundary().keep()) {
-                // 保留的尾巴要连同工具块一起回放，否则压缩后恢复会话会缺掉调用链
-                replay.add(new SessionManager.SessionMessage(k.role(), null, k.content(), 0,
-                        k.toolUses(), k.toolResults()));
-            }
-            replay.addAll(scan.after());
-        } else {
-            replay = messages;
-        }
-
-        for (var msg : replay) {
-            switch (msg.role()) {
-                case "user" -> broadcast(Map.of("type", "replay_user", "data",
-                        Map.of("content", msg.content())));
-                case "assistant" -> broadcast(Map.of("type", "replay_assistant", "data",
-                        Map.of("content", msg.content())));
-            }
-        }
-
         String restored;
         if (scan.found()) {
             restored = "Session %s restored from compacted state (summary + %d kept + %d newer)."
                     .formatted(targetId, scan.boundary().keep().size(), scan.after().size());
         } else {
-            restored = "Session %s restored (%d messages).".formatted(targetId, replay.size());
+            restored = "Session %s restored (%d messages).".formatted(targetId, messages.size());
         }
-        broadcast(Map.of("type", "system", "data", Map.of("message", restored)));
-        broadcast(Map.of("type", "command_done"));
+        // 提示帧与 command_done 进新总线：前端重拉历史时会一并收到
+        publish("system", Map.of("message", restored));
+        publish("command_done", Map.of());
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -1581,28 +1574,41 @@ public class RemoteServer {
 
     /** 进程内没留档（如重启后）时，从磁盘消息重建：文本 + 工具调用链。 */
     private void replayMessages(List<SessionManager.SessionMessage> messages) {
-        // 回放锚点（Task 4/T11）：每条消息带 record 序号，检查点按 recordCount 插在对应消息之前，
-        // 前端时间线才能把检查点挂到正确的那一轮上。record 从 0 开始，是 SessionManager.loadSession
-        // 的记录下标（跳过空行/坏行/空记录），不是 JSONL 物理行号；搜索命中的 record 同口径。
         String workDir = System.getProperty("user.dir");
-        var checkpoints = new ArrayList<>(new FileHistory(workDir, sessionId).getSnapshots());
+        replayFrames(messages, new FileHistory(workDir, sessionId).getSnapshots(), this::publish);
+    }
+
+    /**
+     * 回放帧生成（纯逻辑、无 IO）：按记录顺序产出 {@code replay_*} / {@code tool_use} /
+     * {@code tool_result} / {@code checkpoint} 帧。activate、重启恢复与 {@code /resume}
+     * 共用这一条路径，抽成静态方法是为了用单测锁住跨端契约。
+     *
+     * <p>回放锚点（Task 4/T11）：每条消息带 record 序号，检查点按 recordCount 插在对应
+     * 消息之前，前端时间线才能把检查点挂到正确的那一轮上。record 从 0 开始，是
+     * {@link SessionManager#loadSession} 的记录下标（跳过空行/坏行/空记录），不是 JSONL
+     * 物理行号；搜索命中的 record 同口径。
+     */
+    static void replayFrames(List<SessionManager.SessionMessage> messages,
+                             List<FileHistory.Snapshot> snapshots,
+                             BiConsumer<String, Map<String, Object>> sink) {
+        var checkpoints = new ArrayList<>(snapshots);
         checkpoints.sort(Comparator.comparingInt(FileHistory.Snapshot::recordCount));
         int checkpointCursor = 0;
         for (int index = 0; index < messages.size(); index++) {
             while (checkpointCursor < checkpoints.size()
                     && checkpoints.get(checkpointCursor).recordCount() == index) {
-                publishCheckpoint(checkpoints.get(checkpointCursor));
+                sink.accept("checkpoint", checkpointFrame(checkpoints.get(checkpointCursor)));
                 checkpointCursor++;
             }
             var m = messages.get(index);
             String text = m.content() == null ? "" : m.content();
             switch (m.role()) {
-                case "user" -> publish("replay_user", Map.of("text", text, "record", index));
-                case "assistant" -> publish("replay_assistant", Map.of("text", text, "record", index));
+                case "user" -> sink.accept("replay_user", Map.of("text", text, "record", index));
+                case "assistant" -> sink.accept("replay_assistant", Map.of("text", text, "record", index));
                 default -> { /* 工具/系统消息在下面按块回放 */ }
             }
             for (var tu : m.toolUses()) {
-                publish("tool_use", Map.of(
+                sink.accept("tool_use", Map.of(
                         "toolId", tu.toolUseId() == null ? "" : tu.toolUseId(),
                         "toolName", tu.toolName() == null ? "" : tu.toolName(),
                         "args", tu.arguments() == null ? Map.of() : tu.arguments(),
@@ -1614,24 +1620,29 @@ public class RemoteServer {
                 data.put("output", tr.content() == null ? "" : tr.content());
                 data.put("isError", tr.isError());
                 data.put("record", index);
-                publish("tool_result", data);
+                sink.accept("tool_result", data);
             }
         }
         // 压缩后记录数与回放条数可能对不上，剩下的检查点统一补发
         while (checkpointCursor < checkpoints.size()) {
-            publishCheckpoint(checkpoints.get(checkpointCursor));
+            sink.accept("checkpoint", checkpointFrame(checkpoints.get(checkpointCursor)));
             checkpointCursor++;
         }
     }
 
     /** 回放一条检查点帧：字段与实时 checkpoint 事件保持一致。 */
     private void publishCheckpoint(FileHistory.Snapshot snapshot) {
-        publish("checkpoint", Map.of(
+        publish("checkpoint", checkpointFrame(snapshot));
+    }
+
+    /** 检查点帧 payload；实时 checkpoint 事件与回放共用，字段不能分叉。 */
+    static Map<String, Object> checkpointFrame(FileHistory.Snapshot snapshot) {
+        return Map.of(
                 "id", snapshot.id(),
                 "recordCount", snapshot.recordCount(),
                 "userText", snapshot.userText() != null ? snapshot.userText() : "",
                 "ts", snapshot.timestamp() != null ? snapshot.timestamp().toEpochMilli() : 0L,
-                "files", List.copyOf(snapshot.backups().keySet())));
+                "files", List.copyOf(snapshot.backups().keySet()));
     }
 
     private void trimSessionBuffers() {
