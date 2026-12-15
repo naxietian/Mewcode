@@ -12,7 +12,7 @@
 | 1 | 全量后端测试 | `.\gradlew.bat test` | 457 项全绿（74 类） |
 | 2 | 前端质量 | `cd frontend; npx tsc --noEmit; npx vitest run` | tsc 0 错；156 项全绿（27 文件） |
 | 3 | M5 端点验收 | `pwsh -NoProfile -File scripts\accept-m5.ps1` | 最后一行 `accept-m5：6/6 PASS` |
-| 4 | 打包产物冒烟 | 用 `release31` 里 win-unpacked 的内置 `resources\runtime\bin\java.exe -jar resources\mewcode.jar --remote=端口`（工作目录选含 `.mewcode\config.yaml` 的仓库根），读日志 token 后 `curl` 打 `/healthz`、`/checkpoints`、`/usage`、`/search`、`/rewind` | healthz/checkpoints/usage/search 200；rewind 不存在 id → 410 `snapshot_expired` |
+| 4 | 打包产物冒烟 | `pwsh -NoProfile -File scripts\accept-m5-packaged.ps1`（自动找已解压的 win-unpacked，用包内 JRE 起包内 jar，再打 5 个端点） | 最后一行 `accept-m5-packaged：5/5 PASS` |
 
 ## 2. 准备
 
