@@ -1,6 +1,6 @@
 {
   "name": "mewcode-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
   "description": "mewcode Electron 壳：进程管理、窗口、托盘、单实例（数据面仍走本地 HTTP）",
