@@ -36,6 +36,12 @@ public class Agent {
             "The following deferred tools are available via ToolSearch.";
 
     /**
+     * 合成用户消息的固定开头：模型撞上输出上限后，主循环把这句话拼进历史让它接着写。
+     * 它不是用户说的话，取 checkpoint 的 userText 时必须跳过。
+     */
+    private static final String OUTPUT_LIMIT_RECOVERY_PREFIX = "Output token limit hit";
+
+    /**
      * 上一次告诉模型的延迟工具清单，按字典序。跟当前清单一比就知道工具池有没有变，
      * 没变就不重发那条提醒。
      */
@@ -99,13 +105,6 @@ public class Agent {
     private com.mewcode.filehistory.FileHistory fileHistory;
     public void setFileHistory(com.mewcode.filehistory.FileHistory fh) { this.fileHistory = fh; }
     public com.mewcode.filehistory.FileHistory getFileHistory() { return fileHistory; }
-
-    /**
-     * 上一次已产出 checkpoint 的迭代号。
-     * <p>快照按「回合」去重：normal 收尾、ExitPlanMode 成功、finally 兜底三条路径
-     * 都可能想为同一回合落快照，只保留第一次。
-     */
-    private int checkpointIteration;
 
     public ToolRegistry getRegistry() { return registry; }
     public String getProtocol() { return protocol; }
@@ -180,6 +179,9 @@ public class Agent {
         boolean loopCompleted = false;
         // finally 里兜底落 checkpoint 要用最后一个已用迭代号，循环变量作用域在 try 内，先提到外面
         int lastIteration = 0;
+        // 本次 run 已落过快照的迭代号。必须随 run 局部，不能放字段：同一个 Agent
+        // 实例服务所有回合，两个回合都可能在 iteration 1 收尾，字段会把第二个回合的去重掉。
+        int lastCheckpointIteration = 0;
 
         try {
         for (int iteration = 1; ; iteration++) {
@@ -402,7 +404,7 @@ public class Agent {
                     if (!text.isEmpty()) {
                         conv.addAssistantFull(text.toString(), thinkingBlocks, List.of());
                         persistLastMessage(conv);
-                        conv.addUserMessage("Output token limit hit. Resume directly from where you stopped. Do not apologize or repeat previous content. Pick up mid-thought if needed.");
+                        conv.addUserMessage(OUTPUT_LIMIT_RECOVERY_PREFIX + ". Resume directly from where you stopped. Do not apologize or repeat previous content. Pick up mid-thought if needed.");
                     }
                     putSafe(queue, new AgentEvent.RetryEvent("max_tokens escalation", 0));
                     continue;
@@ -410,7 +412,7 @@ public class Agent {
                     outputRecoveries++;
                     conv.addAssistantFull(text.toString(), thinkingBlocks, List.of());
                     persistLastMessage(conv);
-                    conv.addUserMessage("Output token limit hit. Resume directly from where you stopped. Break remaining work into smaller pieces.");
+                    conv.addUserMessage(OUTPUT_LIMIT_RECOVERY_PREFIX + ". Resume directly from where you stopped. Break remaining work into smaller pieces.");
                     putSafe(queue, new AgentEvent.RetryEvent(
                             "max_tokens recovery %d/%d".formatted(outputRecoveries, MAX_OUTPUT_RECOVERIES), 0));
                     continue;
@@ -440,7 +442,7 @@ public class Agent {
 
             // No tool calls → done
             if (toolCalls.isEmpty()) {
-                ensureCheckpoint(conv, queue, iteration);
+                lastCheckpointIteration = ensureCheckpoint(conv, queue, iteration, lastCheckpointIteration);
                 // No TurnComplete on the terminal (no-tool) turn
                 // (agent.go emits only LoopComplete here). The TUI's TurnComplete
                 // handler flushes+clears streamBuf without persisting; if we emitted
@@ -510,7 +512,7 @@ public class Agent {
                     && toolCalls.stream().anyMatch(tc -> "ExitPlanMode".equals(tc.toolName)
                     && tc.toolId().equals(r.toolId())));
             if (exitPlanSucceeded) {
-                ensureCheckpoint(conv, queue, iteration);
+                lastCheckpointIteration = ensureCheckpoint(conv, queue, iteration, lastCheckpointIteration);
                 putSafe(queue, new AgentEvent.TurnComplete(iteration));
                 putSafe(queue, new AgentEvent.LoopComplete(iteration));
                 loopCompleted = true;
@@ -527,8 +529,9 @@ public class Agent {
             e.printStackTrace();
         } finally {
             // 兜底：异常 / 中断 / 达到迭代上限提前退出时也留一个检查点；
-            // 同一迭代已经落过则由 checkpointIteration 去重挡掉。
-            ensureCheckpoint(conv, queue, Math.max(1, lastIteration));
+            // 同一迭代已经落过则由 lastCheckpointIteration 去重挡掉。
+            lastCheckpointIteration = ensureCheckpoint(
+                    conv, queue, Math.max(1, lastIteration), lastCheckpointIteration);
             if (!loopCompleted) {
                 putSafe(queue, new AgentEvent.LoopComplete(0));
             }
@@ -552,25 +555,45 @@ public class Agent {
     /**
      * 回合完成时创建一次文件快照并广播 checkpoint 事件。
      *
-     * <p>同一迭代只做一次（{@link #checkpointIteration} 去重）。fileHistory 未配置
-     * （子 Agent / 一次性调用）时直接跳过。
+     * <p>去重按「本次 run」记账，不跨回合：同一个 Agent 实例服务所有回合，两个连续
+     * 回合完全可能都在 iteration 1 收尾，若把「已发射的迭代号」挂在字段上，第二个
+     * 回合的快照会被上一回合悄悄挡掉。所以由调用方持有局部量并传进来，每个 run 都
+     * 从 0 起算。同一 run 内 normal 收尾、ExitPlanMode 成功、finally 兜底三条路径
+     * 同迭代只留第一次。
+     *
+     * <p>快照是旁路：fileHistory 未配置（子 Agent / 一次性调用）时跳过；任何
+     * RuntimeException 都在这里吞掉，否则 finally 路径一抛，LoopComplete 就发不出去，
+     * Web 端会一直等（ErrorEvent 不会结束消费循环）。
+     *
+     * @param lastEmitted 本次 run 里已经发射过快照的迭代号，0 表示还没有
+     * @return 本次 run 已发射快照的迭代号；发射成功返回 iteration，跳过或失败原样返回
      */
-    private void ensureCheckpoint(ConversationManager conv, BlockingQueue<AgentEvent> queue, int iteration) {
-        if (iteration == checkpointIteration) return;
-        if (fileHistory == null) return;
-        int records = (workDir == null || sessionId == null)
-                ? 0
-                : com.mewcode.session.SessionManager.recordCount(workDir, sessionId);
-        var snap = fileHistory.makeSnapshot(conv.size(), records, lastUserText(conv.getMessages()));
-        checkpointIteration = iteration;
-        putSafe(queue, new AgentEvent.CheckpointEvent(
-                snap.id(), snap.recordCount(), snap.userText(),
-                snap.timestamp().toEpochMilli(), List.copyOf(snap.backups().keySet())));
+    private int ensureCheckpoint(ConversationManager conv, BlockingQueue<AgentEvent> queue,
+                                 int iteration, int lastEmitted) {
+        if (iteration == lastEmitted) return lastEmitted;
+        try {
+            if (fileHistory == null) return lastEmitted;
+            int records = (workDir == null || sessionId == null)
+                    ? 0
+                    : com.mewcode.session.SessionManager.recordCount(workDir, sessionId);
+            var snap = fileHistory.makeSnapshot(conv.size(), records, lastUserText(conv.getMessages()));
+            putSafe(queue, new AgentEvent.CheckpointEvent(
+                    snap.id(), snap.recordCount(), snap.userText(),
+                    snap.timestamp().toEpochMilli(), List.copyOf(snap.backups().keySet())));
+            return iteration;
+        } catch (RuntimeException e) {
+            // 快照失败只是少一个检查点，绝不能连累回合收尾。
+            System.err.println("[agent] checkpoint snapshot failed at iteration "
+                    + iteration + ": " + e);
+            return lastEmitted;
+        }
     }
 
     /**
-     * 取最近一条真实用户消息（跳过 system-reminder 注入），截断到 200 字符。
-     * 找不到返回「（无用户消息）」。纯函数，包级可见便于测试。
+     * 取最近一条真实用户消息，截断到 200 字符；找不到返回「（无用户消息）」。
+     *
+     * <p>要跳过三类挂在 role=user 下的合成消息：tool result（content 为空串）、
+     * system-reminder 注入、以及输出上限恢复时拼进去的续写指令。纯函数，包级可见便于测试。
      */
     static String lastUserText(List<Message> history) {
         if (history != null) {
@@ -578,7 +601,9 @@ public class Agent {
                 Message msg = history.get(i);
                 if (msg == null || !"user".equals(msg.getRole())) continue;
                 String content = msg.getContent();
-                if (content == null || content.startsWith("<system-reminder>")) continue;
+                if (content == null || content.isBlank()
+                        || content.startsWith("<system-reminder>")
+                        || content.startsWith(OUTPUT_LIMIT_RECOVERY_PREFIX)) continue;
                 return content.length() > 200 ? content.substring(0, 200) : content;
             }
         }
