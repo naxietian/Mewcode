@@ -4,7 +4,8 @@ import type { CommandInfo } from '../stores/ui';
 
 /** 输入区：Enter 发送、Shift+Enter 换行；以 / 开头时按前缀提示命令；流式时可停止。 */
 export function Composer(props: {
-  onSend: (text: string) => void;
+  /** 返回 false 表示没发出去：输入框恢复原文，避免草稿被吞。 */
+  onSend: (text: string) => boolean | void | Promise<boolean | void>;
   onStop?: () => void;
   streaming?: boolean;
   commands?: CommandInfo[];
@@ -18,10 +19,15 @@ export function Composer(props: {
       ? props.commands.filter((c) => c.name.startsWith(text.split(/\s/)[0] ?? ''))
       : [];
 
-  function send() {
+  async function send() {
     if (!canSend) return;
-    props.onSend(text);
+    const draft = text;
     setText('');
+    const accepted = await props.onSend(draft);
+    // 发送失败（409 忙/网络错误）时把草稿放回输入框；期间用户已打新内容就不覆盖
+    if (accepted === false) {
+      setText((current) => (current.length > 0 ? current : draft));
+    }
   }
 
   return (

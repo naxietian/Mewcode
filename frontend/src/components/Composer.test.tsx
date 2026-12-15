@@ -25,6 +25,17 @@ describe('Composer（输入区）', () => {
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
   });
 
+  it('发送被拒（忙/失败）时草稿回到输入框，不吞消息', async () => {
+    const onSend = vi.fn().mockResolvedValue(false);
+    wrap(<Composer onSend={onSend} />);
+    const input = screen.getByPlaceholderText('给 mewcode 说点什么…') as HTMLTextAreaElement;
+
+    fireEvent.change(input, { target: { value: '别丢了我' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledWith('别丢了我');
+    await screen.findByDisplayValue('别丢了我');
+  });
+
   it('未连接时仍可输入，但发送被禁用', () => {
     const onSend = vi.fn();
     wrap(<Composer onSend={onSend} disabled />);

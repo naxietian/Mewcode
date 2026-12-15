@@ -114,6 +114,14 @@ export default function App() {
   const [link, setLink] = useState<LinkState>('offline');
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [banner, setBanner] = useState<string | null>(null);
+  /**
+   * 「上一轮还在执行」是一次性告警：那一轮真结束（turn_complete/loop_complete）、
+   * 或下一次发送成功后就该消失；旧实现只在连接重新打开时清，
+   * 回滚后连发两次触发的 409 提示会一直挂在头顶。
+   */
+  function clearBusyBanner() {
+    setBanner((current) => (current && current.includes('上一轮还在执行') ? null : current));
+  }
   const [terminalOpen, setTerminalOpen] = useState(false);
   /** 检查点地图：replay 的 checkpoint 帧先填，历史加载后再用 /checkpoints 对齐。 */
   const [checkpoints, setCheckpoints] = useState<Record<number, Checkpoint>>({});
@@ -309,9 +317,13 @@ export default function App() {
           ingestEvent(env);
           return;
         }
-        if (env.type === 'stream_text') setPhase('streaming');
+        if (env.type === 'stream_text') {
+          setPhase('streaming');
+          clearBusyBanner();
+        }
         if (env.type === 'turn_complete' || env.type === 'loop_complete') {
           setPhase('idle');
+          clearBusyBanner();
           void refreshSessions();
         }
         ingestEvent(env);
@@ -500,25 +512,29 @@ export default function App() {
     return true;
   }
 
-  async function handleSend(text: string) {
+  /** 返回 true=服务端已接受（输入框可清空），false=没发出去（前端恢复草稿）。 */
+  async function handleSend(text: string): Promise<boolean> {
     if (observe.enabled) {
       setBanner('观察窗只读，不能发送消息');
-      return;
+      return false;
     }
-    if (!token) return;
+    if (!token) return false;
     // 不做本地回显：服务端会发 replay_user（入缓冲，刷新后也能回放），
     // 本地再 push 一次就会出现"发一次显示两次"。
     try {
       await api.sendMessage(text);
       setLastError(null);
+      clearBusyBanner();
+      return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setBanner('上一轮还在执行，等它结束再发');
-        return;
+        return false;
       }
       const msg = e instanceof Error ? e.message : String(e);
       setLastError(msg);
       pushLocal({ kind: 'error', text: `发送失败：${msg}` });
+      return false;
     }
   }
 
@@ -597,7 +613,10 @@ export default function App() {
     }
     try {
       const result = await api.rewindSession(currentId, target.id, mode);
-      void loadHistoryRef.current?.(currentId);
+      // 必须等历史重放完再返回：重放开头会 reset 事件流，
+      // 若用户紧接着发消息，那条 replay_user/回复会被 reset 抹掉（表现为"消息被吞"）。
+      await loadHistoryRef.current?.(currentId);
+      clearBusyBanner();
       // 以服务端实际还原的文件为准：预览列出的是"有差异的文件"，与档位无关
       flashBanner(
         setBanner,
