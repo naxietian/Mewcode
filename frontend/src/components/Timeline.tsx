@@ -2,16 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import { Box, Paper, ScrollArea, Stack, Text } from '@mantine/core';
 import type { Block } from '../stores/reduce';
 import type { Decision } from '../lib/approval';
+import type { Checkpoint } from '../types/protocol';
 import { Markdown } from './Markdown';
 import { ToolCard } from './ToolCard';
 import { ApprovalCard } from './ApprovalCard';
 import { QuestionCard, type Answer } from './QuestionCard';
+import { CheckpointMarker } from './CheckpointMarker';
 
 export interface TimelineProps {
   blocks: Block[];
   decisions?: Record<string, Decision>;
   onDecide?: (id: string, decision: Decision) => void;
   onAnswer?: (id: string, answers: Answer[]) => void;
+  /** 检查点回滚：收到检查点与三档之一（默认 no-op）。 */
+  onRewind?: (checkpoint: Checkpoint, mode: string) => void;
   /** 观察窗：审批/提问卡可看不可点。 */
   readOnly?: boolean;
 }
@@ -22,6 +26,7 @@ export function Timeline({
   decisions = {},
   onDecide = () => undefined,
   onAnswer = () => undefined,
+  onRewind = () => undefined,
   readOnly = false,
 }: TimelineProps) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -45,7 +50,15 @@ export function Timeline({
     <ScrollArea h="100%" viewportRef={viewport} type="auto">
       <Stack gap="sm" p="xs">
         {blocks.map((b) => (
-          <BlockView key={b.id} block={b} decisions={decisions} onDecide={onDecide} onAnswer={onAnswer} readOnly={readOnly} />
+          <BlockView
+            key={b.id}
+            block={b}
+            decisions={decisions}
+            onDecide={onDecide}
+            onAnswer={onAnswer}
+            onRewind={onRewind}
+            readOnly={readOnly}
+          />
         ))}
       </Stack>
     </ScrollArea>
@@ -57,6 +70,7 @@ function BlockView(props: {
   decisions: Record<string, Decision>;
   onDecide: (id: string, decision: Decision) => void;
   onAnswer: (id: string, answers: Answer[]) => void;
+  onRewind: (checkpoint: Checkpoint, mode: string) => void;
   readOnly: boolean;
 }) {
   const { block } = props;
@@ -100,6 +114,17 @@ function BlockView(props: {
           readOnly={props.readOnly}
         />
       );
+    case 'checkpoint': {
+      const checkpoint = block.checkpoint;
+      if (!checkpoint) return null;
+      return (
+        <CheckpointMarker
+          checkpoint={checkpoint}
+          onRewind={(mode) => props.onRewind(checkpoint, mode)}
+          disabled={props.readOnly}
+        />
+      );
+    }
     case 'error':
       return (
         <Paper withBorder p="xs" radius="sm" style={{ borderColor: 'var(--mantine-color-red-7)' }}>
