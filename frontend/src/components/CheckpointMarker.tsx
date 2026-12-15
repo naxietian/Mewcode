@@ -34,7 +34,9 @@ function formatTime(ts: number): string {
 }
 
 function previewText(text: string): string {
-  return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+  // 按码点切，避免把 emoji 的代理对切成半个字符
+  const chars = Array.from(text);
+  return chars.length > 40 ? `${chars.slice(0, 40).join('')}…` : text;
 }
 
 export interface CheckpointMarkerProps {

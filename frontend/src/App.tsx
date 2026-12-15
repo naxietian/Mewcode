@@ -27,7 +27,6 @@ import type {
   CommandsPayload,
   ContextUsagePayload,
   Envelope,
-  FilePreview,
   SearchHit,
   SearchMatch,
 } from './types/protocol';
@@ -515,8 +514,12 @@ export default function App() {
   }
 
   /**
-   * 三档回滚：先取预览文件清单（失败不阻断，只降级文案），再真正回滚；
-   * 成功后清空时间线并重放历史（loadHistory 内部先 reset，避免历史重复入块）。
+   * 三档回滚：真正回滚后按服务端返回的 changedFiles 说清动了哪些文件。
+   *
+   * 预览只对会动文件的两档有意义（确认区里没法展示——onRewind 要等确认后才触发），
+   * 失败也不阻断；conversation_only 服务端不改文件，直接跳过预览。
+   * 成功后不在这里 reset：loadHistory 重放前自己会 reset，外层多清一次只会在
+   * 回滚请求期间切会话时把新会话时间线清空且不重载。
    */
   async function handleRewind(checkpoint: Checkpoint, mode: string) {
     if (observe.enabled) {
@@ -525,25 +528,27 @@ export default function App() {
     }
     if (!currentId) return;
     const target = checkpoints[checkpoint.id] ?? checkpoint;
-    // 预览只用于说清"还原了哪些文件"；拿不到明细也不影响回滚本身
-    let files: FilePreview[] | null = null;
-    try {
-      const preview = await api.previewCheckpoint(currentId, target.id);
-      files = preview.files;
-    } catch {
-      files = null;
+    // 只恢复对话不动文件：无需文件预览
+    let previewFailed = false;
+    if (mode !== 'conversation_only') {
+      try {
+        await api.previewCheckpoint(currentId, target.id);
+      } catch {
+        // 预览失败不阻断回滚，只在文案里降级说明明细不可用
+        previewFailed = true;
+      }
     }
     try {
-      await api.rewindSession(currentId, target.id, mode);
-      useStreamStore.getState().reset();
+      const result = await api.rewindSession(currentId, target.id, mode);
       void loadHistoryRef.current?.(currentId);
+      // 以服务端实际还原的文件为准：预览列出的是"有差异的文件"，与档位无关
       flashBanner(
         setBanner,
-        files === null
-          ? '已回滚：文件明细不可用'
-          : files.length === 0
+        mode === 'conversation_only'
+          ? '已回滚：只恢复了对话，文件保持现状'
+          : result.changedFiles.length === 0
             ? '已回滚：这次没有文件改动'
-            : `已回滚：已还原 ${files.length} 个文件`,
+            : `已回滚：已还原 ${result.changedFiles.length} 个文件${previewFailed ? '（文件明细不可用）' : ''}`,
       );
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -552,6 +557,8 @@ export default function App() {
       }
       if (e instanceof ApiError && e.status === 410) {
         setBanner('该检查点已过期');
+        // 过期检查点不该留在时间线上让人反复点
+        void refreshCheckpointsRef.current?.(currentId);
         return;
       }
       setLastError(e instanceof Error ? e.message : String(e));
