@@ -71,3 +71,9 @@ gradle/wrapper/wrapper/
 
 # 反向例外：wrapper jar 必须随仓库走，否则 clone 下来 gradlew 直接跑不起来
 !gradle/wrapper/gradle-wrapper.jar
+
+# 构建/诊断临时产物
+.probe/
+.javac-check-*/
+.javac-classes-*/
+out.txt

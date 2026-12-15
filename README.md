@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 终端 TUI | `java -jar mewcode.jar` | JLine raw mode + mordant Markdown 渲染，纯终端可用 |
 | Web 界面 | `java -jar mewcode.jar --remote` | 内置 Javalin 服务监听 `:18888`，浏览器打开 `http://127.0.0.1:18888` |
-| 桌面应用 | `mewcode-0.1.0-setup.exe` | Electron 壳 + 内置 jlink 精简 JRE + 同一个 fat jar，双击即用、无需装 Java |
+| 桌面应用 | `mewcode-<版本>-setup.exe` | Electron 壳 + 内置 jlink 精简 JRE + 同一个 fat jar，双击即用、无需装 Java |
 
 ## 功能
 
@@ -34,7 +34,7 @@
 
 ### 一、Windows 桌面版（推荐）
 
-1. 到 [Releases](https://github.com/naxietian/Mewcode-ev-/releases) 下载 `mewcode-0.1.0-setup.exe`（免安装版是 `mewcode-0.1.0-win-unpacked.zip`）；
+1. 到 [Releases](https://github.com/naxietian/Mewcode-ev-/releases) 下载最新的 `mewcode-<版本>-setup.exe`（免安装版是 `mewcode-<版本>-win-unpacked.zip`）；
 2. 双击安装。当前包**未做代码签名**，SmartScreen 会提示「未知发布者」→ 更多信息 → 仍要运行；
 3. 首次启动进入设置向导，填模型提供商、通道、API Key 即可用。
 
