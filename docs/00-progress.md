@@ -49,6 +49,9 @@
 - [x] 压缩可视化：`compact` 事件带 `summaryChars / keepCount / beforeTokens / afterTokens`，时间线压缩分隔条；手动 `/compact` 成功改发事件而非 `system` 消息。
 - [x] 协议 v1.4（`events.md` §3.4、`transport.md` §5.5–5.7）+ `scripts/accept-m5.ps1`（模型无关冒烟）。
 - [x] 结论（一行）：D 方向四项（检查点/回滚、跨会话搜索、用量、压缩可视化）全部落地，前端 **155** 项（27 文件）+ 后端 gradle 全量 **450** 项（74 类）全绿，协议升到 v1.4。
+- [x] 发布归档 **`desktop\release31`**（2026-12-15）：`mewcode-0.1.1-setup.exe`（218,144,152B，sha256 `CAF6D560…`，未签名 + `signing-skipped.txt`）、`mewcode-0.1.1-win-unpacked.zip`（268,903,246B，271 项，sha256 `B65AE73B…`，根目录解压即用）、`SHA256SUMS.txt`、`README-release31.md`。
+  - 打包取自 **`m5-d` tag / `8c17a1c3`**；`main` 与 `m5-d` tag 已推 `origin`。
+  - 证据：`accept-m5.ps1`（pwsh 7 + Windows PowerShell 5.1）**6/6 PASS**；打包产物冒烟（win-unpacked 内置 JRE + 内置 jar）**5/5 PASS**（healthz / checkpoints / usage / search / rewind 410）；打包前全量 `gradlew test` **457/457**、vitest **156/156**、`tsc` 0。
 
 ## 阶段 3 收尾（2026-12-13，完成）
 
