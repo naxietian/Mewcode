@@ -24,6 +24,7 @@ import com.mewcode.permission.PermissionResponse;
 import com.mewcode.plan.PlanFile;
 import com.mewcode.prompt.PromptBuilder;
 import com.mewcode.session.SessionManager;
+import com.mewcode.session.SessionSearch;
 import com.mewcode.skill.SkillCatalog;
 import com.mewcode.subagent.AgentTool;
 import com.mewcode.subagent.SubAgentTaskManager;
@@ -283,6 +284,30 @@ public class RemoteServer {
                     log("SSE 连接断开 session=%s", sessionId);
                 })
                 .get("/sessions", ctx -> ctx.json(sessionList()))
+                // 跨会话全文搜索（Session Memory Task 5）：q 空/空白直接空结果，limit 缺省或非法用 50
+                .get("/search", ctx -> {
+                    String q = ctx.queryParam("q");
+                    if (q == null || q.isBlank()) {
+                        ctx.json(Map.of("results", List.of()));
+                        return;
+                    }
+                    int limit = 50;
+                    String rawLimit = ctx.queryParam("limit");
+                    if (rawLimit != null && !rawLimit.isBlank()) {
+                        try {
+                            limit = Integer.parseInt(rawLimit.trim());
+                        } catch (NumberFormatException ignored) {
+                            limit = 50;
+                        }
+                    }
+                    try {
+                        ctx.json(Map.of("results",
+                                SessionSearch.search(System.getProperty("user.dir"), q, limit)));
+                    } catch (RuntimeException e) {
+                        log("搜索失败: %s", e.getMessage());
+                        ctx.status(500).json(Map.of("error", "search_failed"));
+                    }
+                })
                 // 新建会话：清空对话，换新的 sessionId 与事件总线（尚未落盘，发第一条消息后才有文件）
                 .post("/sessions", ctx -> {
                     if (streaming) {
