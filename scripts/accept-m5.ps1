@@ -1,4 +1,4 @@
-# 阶段 5（m5）D 方向验收脚本（accept-m5.ps1）
+﻿# 阶段 5（m5）D 方向验收脚本（accept-m5.ps1）
 # 模型无关冒烟：只验 v1.4 新增 REST 端点的状态码/字段，不触发真实模型调用。
 # 用法：
 #   pwsh -NoProfile -File scripts/accept-m5.ps1
@@ -28,23 +28,30 @@ function Step([string]$name, [scriptblock]$body) {
 }
 
 # 请求并断言状态码；返回响应体原文（JSON 由调用方 ConvertFrom-Json）
+function Read-Utf8([string]$path) {
+  if (-not (Test-Path -LiteralPath $path)) { return '' }
+  return [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+}
+
+# 请求并断言状态码；POST 的 JSON 体先落 UTF-8 文件再用 --data-binary @file
+# （PowerShell 5.1 与 7 对原生参数里内联引号的转义规则不同，内联 -d 在 5.1 下会坏）
 function Invoke-Check([string]$label, [string]$method, [string]$url, [string]$expected, [string]$jsonBody = $null) {
   $curlArgs = @('-s', '-o', $script:bodyFile, '-w', '%{http_code}', '--max-time', '15',
                 '-H', "Authorization: Bearer $script:token")
   if ($method -eq 'POST') {
-    $curlArgs += @('-X', 'POST', '-H', 'Content-Type: application/json', '-d', $jsonBody)
+    $reqFile = Join-Path $root '.cache\accept-m5-req.json'
+    [System.IO.File]::WriteAllText($reqFile, $jsonBody, (New-Object System.Text.UTF8Encoding($false)))
+    $curlArgs += @('-X', 'POST', '-H', 'Content-Type: application/json', '--data-binary', "@$reqFile")
   }
   $curlArgs += $url
   $code = & curl.exe @curlArgs
   if ($code -eq $null) { $code = '000' }
   $code = ([string]$code).Trim()
   if ($code -ne $expected) {
-    $resp = if (Test-Path -LiteralPath $script:bodyFile) { Get-Content -LiteralPath $script:bodyFile -Raw } else { '' }
-    throw "$label 期望 $expected，实际 $code（body: $resp）"
+    throw "$label 期望 $expected，实际 $code（body: $(Read-Utf8 $script:bodyFile)）"
   }
   Write-Host "PASS $label → $code"
-  if (Test-Path -LiteralPath $script:bodyFile) { return (Get-Content -LiteralPath $script:bodyFile -Raw) }
-  return ''
+  return (Read-Utf8 $script:bodyFile)
 }
 
 # 1. 后端构建（与 accept-m4 相同方式：shadowJar，不跑 gradle test/build 全量）
@@ -104,8 +111,8 @@ Step '4/6 GET /usage（接受 200 或 404）' {
   if ($code -ne '200' -and $code -ne '404') { throw "usage 期望 200 或 404，实际 $code" }
   if ($code -eq '404') { Write-Host 'PASS usage 404（无 sidecar，可接受）' }
   else {
-    $j = Get-Content -LiteralPath $script:bodyFile -Raw | ConvertFrom-Json
-    if ($null -eq $j.turns -or $null -eq $j.totals) { throw "usage 响应缺少 turns/totals: $(Get-Content -LiteralPath $script:bodyFile -Raw)" }
+    $j = Read-Utf8 $script:bodyFile | ConvertFrom-Json
+    if ($null -eq $j.turns -or $null -eq $j.totals) { throw "usage 响应缺少 turns/totals: $(Read-Utf8 $script:bodyFile)" }
     Write-Host "PASS usage 200（turns=$(@($j.turns).Count)，totals.input=$($j.totals.input)）"
   }
 }
