@@ -1094,10 +1094,17 @@ public class RemoteServer {
             String workDir = System.getProperty("user.dir");
             int contextWindow = providers.get(0).resolvedContextWindow();
             var schemas = registry.getAllSchemas(providers.get(0).getProtocol());
-            String msg = ContextCompactor.forceCompact(
+            var result = ContextCompactor.forceCompactDetailed(
                     conversation, client, contextWindow, workDir, sessionId,
                     agent.getRecoveryState(), schemas);
-            broadcast(Map.of("type", "system", "data", Map.of("message", "Compacted: " + msg)));
+            if (result.compacted()) {
+                broadcast(Map.of("type", "compact", "data", EventCodec.compactData(
+                        result.message(), result.summaryChars(), result.keepCount(),
+                        result.beforeTokens(), result.afterTokens())));
+            } else {
+                broadcast(Map.of("type", "system", "data",
+                        Map.of("message", "Compaction skipped: conversation already within budget.")));
+            }
         } catch (Exception e) {
             broadcast(Map.of("type", "error", "data",
                     Map.of("message", "Compact failed: " + e.getMessage())));
@@ -1448,7 +1455,9 @@ public class RemoteServer {
                     broadcast(Map.of("type", "error", "data", Map.of("message", e.message())));
                 }
                 case AgentEvent.CompactEvent e -> {
-                    broadcast(Map.of("type", "compact", "data", Map.of("message", e.message())));
+                    broadcast(Map.of("type", "compact", "data", EventCodec.compactData(
+                            e.message(), e.summaryChars(), e.keepCount(),
+                            e.beforeTokens(), e.afterTokens())));
                 }
                 case AgentEvent.RetryEvent e -> {
                     broadcast(Map.of("type", "retry", "data", Map.of(

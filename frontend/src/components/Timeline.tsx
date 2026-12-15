@@ -136,7 +136,9 @@ function BlockView(props: {
     case 'compact':
       return (
         <Text size="xs" c="dimmed" ta="center">
-          {block.text}
+          {block.compact
+            ? `上下文已压缩 · 保留 ${block.compact.keepCount} 条 · 摘要 ${block.compact.summaryChars} 字`
+            : block.text}
         </Text>
       );
     case 'retry':

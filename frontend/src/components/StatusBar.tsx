@@ -1,21 +1,71 @@
-import { Group, Text } from '@mantine/core';
-import type { Usage } from '../stores/ui';
+import { Group, Progress, Text } from '@mantine/core';
+import type { ContextUsage, Usage } from '../stores/ui';
 
-/** 底部状态栏：会话、块数、真实用量（来自 usage 事件，不是估算）。 */
+/** 用量缩写：≥1e6 用 M，≥1e3 用 k，保留一位小数；小数量原样。 */
+export function fmt(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+type PressureLevel = 'ok' | 'warning' | 'error';
+
+const PRESSURE_COLOR: Record<PressureLevel, string> = {
+  ok: 'teal',
+  warning: 'yellow',
+  error: 'red',
+};
+
+/** 上下文压力分级：<80% 正常，80–95% 警告，≥95% 危急。 */
+function pressureLevel(ratio: number): PressureLevel {
+  if (ratio >= 0.95) return 'error';
+  if (ratio >= 0.8) return 'warning';
+  return 'ok';
+}
+
+/**
+ * 底部状态栏：会话、块数、本轮/累计用量与上下文压力条。
+ * usage 是每个 run 的累计快照（「本轮」）；totals 是服务端权威累计。
+ */
 export function StatusBar(props: {
   sessionId: string | null;
   blocks: number;
   usage: Usage | null;
+  totals?: Usage;
+  context?: ContextUsage | null;
 }) {
   const session = props.sessionId ? props.sessionId.slice(0, 8) : '无会话';
+  const totals = props.totals ?? { input: 0, output: 0 };
+  const context = props.context;
+  const hasContext = context != null && context.window > 0;
+  const ratio = hasContext ? context.used / context.window : 0;
+  const level = pressureLevel(ratio);
+  const percent = hasContext ? Math.min(100, Math.max(0, ratio * 100)) : 0;
+
   return (
     <Group gap="md" px="xs" py={2} justify="space-between" data-testid="status-bar">
       <Text size="xs" c="dimmed">
         会话 {session} · {props.blocks} 块
       </Text>
-      <Text size="xs" c="dimmed" data-testid="usage">
-        {props.usage ? `↑ ${props.usage.input} ↓ ${props.usage.output} tokens` : '用量 —'}
-      </Text>
+      <Group gap="md" align="center">
+        <Text size="xs" c="dimmed" data-testid="usage">
+          {props.usage ? `本轮 ↑${props.usage.input} ↓${props.usage.output}` : '本轮 —'}
+        </Text>
+        <Text size="xs" c="dimmed" data-testid="usage-totals">
+          累计 ↑{fmt(totals.input)} ↓{fmt(totals.output)}
+        </Text>
+        {hasContext ? (
+          <Progress
+            data-testid="context-bar"
+            data-level={level}
+            value={percent}
+            color={PRESSURE_COLOR[level]}
+            size="sm"
+            w={80}
+            aria-label="上下文占用"
+          />
+        ) : null}
+      </Group>
     </Group>
   );
 }

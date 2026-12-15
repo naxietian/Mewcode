@@ -27,7 +27,17 @@ public sealed interface AgentEvent {
 
     record ErrorEvent(String message) implements AgentEvent {}
 
-    record CompactEvent(String message) implements AgentEvent {}
+    /**
+     * 上下文压缩完成（阶段 5 扩展）：{@code message} 为原有的人类可读摘要行，
+     * 其余字段供 Web 端压缩分隔条展示——摘要字数、原样保留的消息条数，以及
+     * 压缩前后的 token 估算值。旧的三方构造点用单参构造器即可，指标为 0。
+     */
+    record CompactEvent(String message, int summaryChars, int keepCount,
+                        int beforeTokens, int afterTokens) implements AgentEvent {
+        public CompactEvent(String message) {
+            this(message, 0, 0, 0, 0);
+        }
+    }
 
     record RetryEvent(String reason, long waitMs) implements AgentEvent {}
 

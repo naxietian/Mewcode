@@ -279,11 +279,13 @@ public class Agent {
             try {
                 String wd = workDir != null ? workDir : System.getProperty("user.dir");
                 int sizeBefore = conv.size();
-                String compactMsg = com.mewcode.compact.ContextCompactor.manage(
+                var compact = com.mewcode.compact.ContextCompactor.manageDetailed(
                         conv, client, contextWindow, maxOutput, wd, sessionId, compactTracking,
                         recoveryState, iterToolSchemas);
-                if (compactMsg != null && !compactMsg.isEmpty()) {
-                    putSafe(queue, new AgentEvent.CompactEvent(compactMsg));
+                if (compact != null && compact.compacted()) {
+                    putSafe(queue, new AgentEvent.CompactEvent(compact.message(),
+                            compact.summaryChars(), compact.keepCount(),
+                            compact.beforeTokens(), compact.afterTokens()));
                 }
                 if (conv.size() < sizeBefore) {
                     conv.clearUsageAnchor();
@@ -369,9 +371,14 @@ public class Agent {
                         int sizeBeforeForce = conv.size();
                         try {
                             String wdForce = workDir != null ? workDir : System.getProperty("user.dir");
-                            com.mewcode.compact.ContextCompactor.forceCompact(
+                            var forced = com.mewcode.compact.ContextCompactor.forceCompactDetailed(
                                     conv, client, contextWindow, wdForce, sessionId,
                                     recoveryState, iterToolSchemas);
+                            if (forced != null && forced.compacted()) {
+                                putSafe(queue, new AgentEvent.CompactEvent(forced.message(),
+                                        forced.summaryChars(), forced.keepCount(),
+                                        forced.beforeTokens(), forced.afterTokens()));
+                            }
                         } catch (Exception ignored) {}
                         // forceCompact shrinks the conversation (summary + kept
                         // tail), so the prior anchor's message count no longer

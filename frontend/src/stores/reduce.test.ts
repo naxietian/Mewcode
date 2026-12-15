@@ -218,4 +218,17 @@ describe('reduceEvent（检查点 / 回退 / 用量）', () => {
     s = reduceEvent(s, ev('context_usage', { used: 1, window: 2 }));
     expect(s.blocks).toHaveLength(before);
   });
+
+  it('compact 事件带指标时生成 block.compact，老事件缺字段时留空', () => {
+    const withMetrics = reduceEvent(
+      emptyStream(),
+      ev('compact', { message: 'Compacted: 9000 -> 3000', summaryChars: 2100, keepCount: 6 }, 3),
+    );
+    expect(withMetrics.blocks[0]?.kind).toBe('compact');
+    expect(withMetrics.blocks[0]?.compact).toEqual({ keepCount: 6, summaryChars: 2100 });
+
+    const legacy = reduceEvent(emptyStream(), ev('compact', { message: '上下文已压缩' }, 4));
+    expect(legacy.blocks[0]?.text).toBe('上下文已压缩');
+    expect(legacy.blocks[0]?.compact).toBeUndefined();
+  });
 });

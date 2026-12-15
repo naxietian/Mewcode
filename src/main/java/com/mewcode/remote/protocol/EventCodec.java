@@ -81,7 +81,8 @@ public final class EventCodec {
                     "inputTokens", e.inputTokens(),
                     "outputTokens", e.outputTokens()));
             case AgentEvent.ErrorEvent e -> new EventPayload("error", Map.of("message", e.message()));
-            case AgentEvent.CompactEvent e -> new EventPayload("compact", Map.of("message", e.message()));
+            case AgentEvent.CompactEvent e -> new EventPayload("compact", compactData(
+                    e.message(), e.summaryChars(), e.keepCount(), e.beforeTokens(), e.afterTokens()));
             case AgentEvent.RetryEvent e -> new EventPayload("retry", Map.of(
                     "reason", e.reason(),
                     "waitMs", e.waitMs()));
@@ -106,5 +107,20 @@ public final class EventCodec {
                     "ts", e.ts(),
                     "files", e.files() != null ? e.files() : List.of()));
         };
+    }
+
+    /**
+     * compact 事件的 {@code data}：{@code message} 保留给旧消费者，其余四个指标
+     * 供 Web 端压缩分隔条使用。桥层（RemoteServer）也复用同一形状。
+     */
+    public static Map<String, Object> compactData(String message, int summaryChars,
+                                                  int keepCount, int beforeTokens, int afterTokens) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("message", message != null ? message : "");
+        data.put("summaryChars", summaryChars);
+        data.put("keepCount", keepCount);
+        data.put("beforeTokens", beforeTokens);
+        data.put("afterTokens", afterTokens);
+        return data;
     }
 }

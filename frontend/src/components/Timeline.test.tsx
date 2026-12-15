@@ -57,4 +57,13 @@ describe('Timeline（时间线渲染）', () => {
     expect(screen.getByText('上下文已压缩')).toBeInTheDocument();
     expect(screen.getByText(/限流/)).toBeInTheDocument();
   });
+
+  it('压缩块带指标时显示保留条数与摘要字数（老块回退到原文）', () => {
+    renderTimeline([
+      b({ id: 'c1', kind: 'compact', text: 'Compacted: 9000 -> 3000', compact: { keepCount: 6, summaryChars: 2100 } }),
+      b({ id: 'c2', kind: 'compact', text: '旧事件没有指标' }),
+    ]);
+    expect(screen.getByText('上下文已压缩 · 保留 6 条 · 摘要 2100 字')).toBeInTheDocument();
+    expect(screen.getByText('旧事件没有指标')).toBeInTheDocument();
+  });
 });

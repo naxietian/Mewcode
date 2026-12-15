@@ -165,6 +165,23 @@ public final class ContextCompactor {
     // ── Public API ──────────────────────────────────────────────────────
 
     /**
+     * 一次 Layer 2 压缩的结果。{@code message} 是原有的人类可读摘要行（未压缩时
+     * 为空串）；其余字段是 Web 端压缩分隔条需要的指标：摘要正文字数、原样保留的
+     * 消息条数、压缩前后的 token 估算值。
+     */
+    public record Compaction(String message, int summaryChars, int keepCount,
+                             int beforeTokens, int afterTokens) {
+
+        /** 未发生压缩（未达阈值 / 没有值得摘要的前缀）。 */
+        public static final Compaction NONE = new Compaction("", 0, 0, 0, 0);
+
+        /** 对话是否真的被重写。 */
+        public boolean compacted() {
+            return message != null && !message.isEmpty();
+        }
+    }
+
+    /**
      * Returns the absolute used-token line at which Layer 2 should fire.
      * effectiveWindow = contextWindow − min(maxOutput, SUMMARY_OUTPUT_RESERVE);
      * the threshold is effectiveWindow minus the safety margin (manual margin for
@@ -191,6 +208,20 @@ public final class ContextCompactor {
                                 AutoCompactTrackingState tracking,
                                 RecoveryState recovery,
                                 List<Map<String, Object>> toolSchemas) {
+        return manageDetailed(conv, client, contextWindow, maxOutput, workDir, sessionId,
+                tracking, recovery, toolSchemas).message();
+    }
+
+    /**
+     * {@link #manage} 的详细版本：除摘要行外还返回压缩指标，供事件层透传给 UI。
+     * 触发条件与压缩行为与 {@link #manage} 完全一致。
+     */
+    public static Compaction manageDetailed(ConversationManager conv, LlmClient client,
+                                            int contextWindow, int maxOutput, String workDir,
+                                            String sessionId,
+                                            AutoCompactTrackingState tracking,
+                                            RecoveryState recovery,
+                                            List<Map<String, Object>> toolSchemas) {
         // 历史里的工具结果在入历史时已按预算处理为终态，conv 自身消息
         // 就是实际发送量，直接用它估算。
         UsageAnchor anchor = conv.hasUsageAnchor()
@@ -199,24 +230,26 @@ public final class ContextCompactor {
         int tokens = currentTokens(conv.getMessages(), anchor);
         // 软触发：已用 token >= effectiveWindow − 自动安全边距
         if (tokens < computeCompactThreshold(contextWindow, maxOutput, false)) {
-            return "";
+            return Compaction.NONE;
         }
 
         // 硬触发：已用 token 逼近上下文窗口极限，强制压缩
         if (tokens >= computeCompactThreshold(contextWindow, maxOutput, true)) {
-            return forceCompact(conv, client, contextWindow, workDir, sessionId, recovery, toolSchemas);
+            return forceCompactDetailed(conv, client, contextWindow, workDir, sessionId,
+                    recovery, toolSchemas);
         }
 
         if (tracking == null || !tracking.isTripped()) {
             try {
-                String l2 = autoCompact(conv, client, contextWindow, workDir, sessionId, recovery, toolSchemas);
+                Compaction l2 = autoCompact(conv, client, contextWindow, workDir, sessionId,
+                        recovery, toolSchemas);
                 if (tracking != null) tracking.reset();
                 return l2;
             } catch (Exception e) {
                 if (tracking != null) tracking.recordFailure();
             }
         }
-        return "";
+        return Compaction.NONE;
     }
 
     /**
@@ -226,6 +259,17 @@ public final class ContextCompactor {
     public static String forceCompact(ConversationManager conv, LlmClient client, int contextWindow,
                                       String workDir, String sessionId,
                                       RecoveryState recovery, List<Map<String, Object>> toolSchemas) {
+        return forceCompactDetailed(conv, client, contextWindow, workDir, sessionId,
+                recovery, toolSchemas).message();
+    }
+
+    /**
+     * {@link #forceCompact} 的详细版本，附带压缩指标。
+     */
+    public static Compaction forceCompactDetailed(ConversationManager conv, LlmClient client,
+                                                  int contextWindow, String workDir,
+                                                  String sessionId, RecoveryState recovery,
+                                                  List<Map<String, Object>> toolSchemas) {
         return autoCompact(conv, client, contextWindow, workDir, sessionId, recovery, toolSchemas);
     }
 
@@ -351,9 +395,10 @@ public final class ContextCompactor {
                 && !m.getToolResults().isEmpty();
     }
 
-    private static String autoCompact(ConversationManager conv, LlmClient client, int contextWindow,
-                                      String workDir, String sessionId,
-                                      RecoveryState recovery, List<Map<String, Object>> toolSchemas) {
+    private static Compaction autoCompact(ConversationManager conv, LlmClient client,
+                                          int contextWindow, String workDir, String sessionId,
+                                          RecoveryState recovery,
+                                          List<Map<String, Object>> toolSchemas) {
         List<Message> messages = conv.getMessages();
         int beforeTokens = estimateTokens(messages);
 
@@ -364,7 +409,7 @@ public final class ContextCompactor {
         // window) or the prefix is too small to be worth a summary round-trip.
         // Fall back to the original behaviour of leaving the conversation as-is.
         if (keepStartIndex <= 0 || keepStartIndex < MIN_KEEP_MESSAGES) {
-            return "";
+            return Compaction.NONE;
         }
 
         List<Message> toSummarize = messages.subList(0, keepStartIndex);
@@ -414,7 +459,8 @@ public final class ContextCompactor {
         replaceConversation(conv, compacted);
 
         int afterTokens = estimateTokens(conv.getMessages());
-        return String.format("Compacted: %d -> %d estimated tokens", beforeTokens, afterTokens);
+        String message = String.format("Compacted: %d -> %d estimated tokens", beforeTokens, afterTokens);
+        return new Compaction(message, summaryText.length(), toKeep.size(), beforeTokens, afterTokens);
     }
 
     // ── Post-compact recovery attachment ───────────────────────────────

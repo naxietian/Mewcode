@@ -37,6 +37,8 @@ export interface Block {
   askId?: string;
   questions?: Question[];
   retry?: { reason: string; waitMs: number };
+  /** 压缩分隔条指标（compact 事件扩展字段；老事件缺字段时为 undefined）。 */
+  compact?: { keepCount: number; summaryChars: number };
   fileChange?: FileChangePayload;
   checkpoint?: Checkpoint;
   /** 历史回放帧在会话 jsonl 中的记录下标（搜索跳转锚点）。 */
@@ -185,8 +187,19 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
       });
     case 'error':
       return push(state, { kind: 'error', text: String(d.message ?? '未知错误') });
-    case 'compact':
-      return push(state, { kind: 'compact', text: String(d.message ?? '上下文已压缩') });
+    case 'compact': {
+      // 新后端在 event.data 里附带压缩指标；老事件/旧历史没有，Timeline 走原文兜底。
+      const keepCount = typeof d.keepCount === 'number' ? d.keepCount : undefined;
+      const summaryChars = typeof d.summaryChars === 'number' ? d.summaryChars : undefined;
+      return push(state, {
+        kind: 'compact',
+        text: String(d.message ?? '上下文已压缩'),
+        compact:
+          keepCount !== undefined && summaryChars !== undefined
+            ? { keepCount, summaryChars }
+            : undefined,
+      });
+    }
     case 'retry':
       return push(state, {
         kind: 'retry',

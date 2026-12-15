@@ -22,14 +22,7 @@ import { reduceTodos } from './stores/reduce';
 import { useUiStore } from './stores/ui';
 import { resolveColorScheme, theme } from './theme';
 import type { Answer } from './components/QuestionCard';
-import type {
-  Checkpoint,
-  CommandsPayload,
-  ContextUsagePayload,
-  Envelope,
-  SearchHit,
-  SearchMatch,
-} from './types/protocol';
+import type { Checkpoint, CommandsPayload, Envelope, SearchHit, SearchMatch } from './types/protocol';
 
 // 桌面壳用 nativeTheme 控制 prefers-color-scheme；浏览器可用 ?theme=light|dark 强制（压过 localStorage）。
 const requestedScheme = resolveColorScheme(new URLSearchParams(window.location.search).get('theme'));
@@ -105,12 +98,6 @@ export default function App() {
   const [terminalOpen, setTerminalOpen] = useState(false);
   /** 检查点地图：replay 的 checkpoint 帧先填，历史加载后再用 /checkpoints 对齐。 */
   const [checkpoints, setCheckpoints] = useState<Record<number, Checkpoint>>({});
-  /**
-   * 上下文用量：当前没有渲染它的组件（状态栏只展示输入/输出 token），
-   * 先接住事件留在状态里，等上下文指示 UI 落地再接出去。
-   */
-  const [, setContextUsage] = useState<ContextUsagePayload | null>(null);
-
   /** 搜索命中后的落点：等目标会话历史回放完成再滚动，避免切会话途中跳到旧时间线。 */
   const [anchor, setAnchor] = useState<{ sessionId: string; record: number } | null>(null);
   /** 当前 blocks 属于哪个会话：历史回放完成后才更新，作为「时间线已就绪」的信号。 */
@@ -147,6 +134,10 @@ export default function App() {
   const phase = useUiStore((s) => s.phase);
   const usage = useUiStore((s) => s.usage);
   const setUsage = useUiStore((s) => s.setUsage);
+  const usageTotals = useUiStore((s) => s.usageTotals);
+  const setUsageTotals = useUiStore((s) => s.setUsageTotals);
+  const contextUsage = useUiStore((s) => s.contextUsage);
+  const setContextUsage = useUiStore((s) => s.setContextUsage);
 
   const api = useMemo(() => createApi(token), [token]);
   const connRef = useRef<Connection | null>(null);
@@ -258,7 +249,12 @@ export default function App() {
           return;
         }
         if (env.type === 'context_usage') {
-          setContextUsage((env.data as unknown as ContextUsagePayload | null) ?? null);
+          const c = env.data as { used?: unknown; window?: unknown } | null;
+          setContextUsage(
+            c && typeof c.used === 'number' && typeof c.window === 'number'
+              ? { used: c.used, window: c.window }
+              : null,
+          );
           return;
         }
         if (env.type === 'rewind') {
@@ -313,19 +309,38 @@ export default function App() {
         useStreamStore.getState().reset();
         useSessionStore.getState().setTodos([]);
         setUsage(null);
+        setUsageTotals({ input: 0, output: 0 });
+        setContextUsage(null);
         setLoadedSessionId(null);
         const history = await api.history(sessionId);
         if (cancelled) return;
         history.events.forEach((env) => ingestEvent(env));
-        // 刷新/切会话后保留最近一次用量（否则状态栏回到"用量 —"）
-        for (let i = history.events.length - 1; i >= 0; i--) {
+        // 刷新/切会话后保留最近一次用量与上下文占用（否则状态栏回到"本轮 —"）
+        let restoredUsage = false;
+        let restoredContext = false;
+        for (let i = history.events.length - 1; i >= 0 && !(restoredUsage && restoredContext); i--) {
           const env = history.events[i]!;
-          if (env.type === 'usage') {
+          if (!restoredUsage && env.type === 'usage') {
             const u = env.data as { inputTokens?: number; outputTokens?: number };
             setUsage({ input: u.inputTokens ?? 0, output: u.outputTokens ?? 0 });
-            break;
+            restoredUsage = true;
+          } else if (!restoredContext && env.type === 'context_usage') {
+            const c = env.data as { used?: unknown; window?: unknown } | null;
+            if (c && typeof c.used === 'number' && typeof c.window === 'number') {
+              setContextUsage({ used: c.used, window: c.window });
+              restoredContext = true;
+            }
           }
         }
+        // 累计用量以服务端 totals 为准：拉一次后不再把 usage 事件增量相加（run 快照会重复计数）。
+        // 加载完成前状态栏「累计」为 0；失败也回退 0，不猜数。
+        try {
+          const report = await api.usage(sessionId);
+          if (!cancelled) setUsageTotals(report.totals);
+        } catch {
+          if (!cancelled) setUsageTotals({ input: 0, output: 0 });
+        }
+        if (cancelled) return;
         // 刷新后旧审批/追问卡按服务端结算记录置灰，按钮不再出现
         const settled: Record<string, Decision> = {};
         for (const [id, verdict] of Object.entries(history.settledPermissions ?? {})) {
@@ -711,7 +726,13 @@ export default function App() {
           }
           footer={
             <>
-              <StatusBar sessionId={currentId} blocks={blocks.length} usage={usage} />
+              <StatusBar
+                sessionId={currentId}
+                blocks={blocks.length}
+                usage={usage}
+                totals={usageTotals}
+                context={contextUsage}
+              />
               {observe.enabled ? (
                 <Text size="xs" c="dimmed" data-testid="observe-footer">
                   只读观察：不能发送消息、审批或回答提问
