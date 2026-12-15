@@ -120,6 +120,16 @@ public class RemoteServer {
     private volatile Thread streamThread;
     private BlockingQueue<AgentEvent> agentQueue;
 
+    // ── 用量落账（Session Memory Task 6）──────────────────────────────
+    // UsageEvent 的 input/output 是**本 run 累计值**（Agent.totalInput/totalOutput），
+    // 落盘要折算成每轮增量，所以每次 agent.run 前把基线清零（见 resetUsageRun）。
+    /** 本 run 已见到的累计输入 token；每次 agent.run 前清零。 */
+    private int usageRunInput;
+    /** 本 run 已见到的累计输出 token；每次 agent.run 前清零。 */
+    private int usageRunOutput;
+    /** 会话级用量采样序号：跨 run 单调递增，切换/恢复会话时从磁盘续号（见 resetSession）。 */
+    private int usageTurn;
+
     // ── 权限和 ask_user 的待决响应：全部归 ApprovalRegistry ───────────
 
     // ── 命令和功能模块 ────────────────────────────────────────────────
@@ -476,6 +486,10 @@ public class RemoteServer {
                             "truncatedRecords", result.truncatedRecords(),
                             "mode", result.mode().wire()));
                 })
+                // 用量（Session Memory Task 6）：turns 逐轮采样，totals 该会话累计；
+                // 文件缺失/未知会话返回 200 + 空 turns + 0 totals，前端可安全降级。
+                .get("/sessions/{id}/usage", ctx -> ctx.json(
+                        usageReport(System.getProperty("user.dir"), ctx.pathParam("id"))))
                 .get("/approvals", ctx -> ctx.json(Map.of("pending", approvals.pendingIds())))
                 // 上行指令走 REST（SSE 是单向的，WebSocket 只留兼容的实时指令通道）
                 .post("/messages", ctx -> {
@@ -904,6 +918,7 @@ public class RemoteServer {
         }
 
         // 启动 Agent 并消费事件
+        resetUsageRun();
         agentQueue = agent.run(conversation);
         if (askUserTool != null) askUserTool.setEventQueue(agentQueue);
 
@@ -1019,6 +1034,7 @@ public class RemoteServer {
                         mcpInstructions = "";
                     }
 
+                    resetUsageRun();
                     agentQueue = agent.run(conversation);
                     if (askUserTool != null) askUserTool.setEventQueue(agentQueue);
 
@@ -1115,6 +1131,7 @@ public class RemoteServer {
             SessionManager.saveMessage(workDir, sessionId, "user", "/plan " + args);
             conversation.addUserMessage(args);
 
+            resetUsageRun();
             agentQueue = agent.run(conversation);
             if (askUserTool != null) askUserTool.setEventQueue(agentQueue);
 
@@ -1219,6 +1236,62 @@ public class RemoteServer {
         }
         broadcast(Map.of("type", "system", "data", Map.of("message", restored)));
         broadcast(Map.of("type", "command_done"));
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // 用量落账（Session Memory Task 6）
+    // ────────────────────────────────────────────────────────────────────
+
+    /**
+     * 每个 {@code agent.run} 之前重置累计基线。{@link AgentEvent.UsageEvent} 的
+     * input/output 是**本 run 累计值**，不重置的话下一 run 的首个事件会把上一 run 的总量
+     * 再算一遍增量。会话级序号 {@link #usageTurn} 不在这里清零（它跨 run 单调递增）。
+     */
+    void resetUsageRun() {
+        usageRunInput = 0;
+        usageRunOutput = 0;
+    }
+
+    /**
+     * 累计值 → 当轮增量。累计值回退（例如重试或意外换了基线）时钳到 0：
+     * 宁可少记一次用量，也不能把负数/倒扣写进 sidecar。
+     */
+    static int usageDelta(int cumulative, int previous) {
+        return Math.max(0, cumulative - previous);
+    }
+
+    /**
+     * 把一条 {@link AgentEvent.UsageEvent}（累计值）折算成当轮增量并落盘。
+     *
+     * <p>包级可见：{@code UsageWiringTest} 不启动 Javalin 也能量到这条链路。
+     * 累计值回退时增量记 0，但采样行照写（序号仍 +1），保持事件条数与行数一致。
+     */
+    void recordUsage(String workDir, String sessionId, int cumulativeInput, int cumulativeOutput) {
+        int in = usageDelta(cumulativeInput, usageRunInput);
+        int out = usageDelta(cumulativeOutput, usageRunOutput);
+        usageRunInput = cumulativeInput;
+        usageRunOutput = cumulativeOutput;
+        usageTurn++;
+        SessionManager.saveUsage(workDir, sessionId, usageTurn, in, out);
+    }
+
+    /**
+     * {@code GET /sessions/{id}/usage} 的响应体：逐轮采样 + 会话累计。
+     * 文件缺失/未知会话由 {@link SessionManager#loadUsage} 返回空列表兜底（200 + 零值）。
+     */
+    static Map<String, Object> usageReport(String workDir, String sessionId) {
+        var rows = SessionManager.loadUsage(workDir, sessionId);
+        var turns = new ArrayList<Map<String, Object>>(rows.size());
+        int totalIn = 0;
+        int totalOut = 0;
+        for (var row : rows) {
+            turns.add(Map.of("turn", row.turn(), "input", row.input(), "output", row.output()));
+            totalIn += row.input();
+            totalOut += row.output();
+        }
+        return Map.of(
+                "turns", turns,
+                "totals", Map.of("input", totalIn, "output", totalOut));
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -1362,6 +1435,9 @@ public class RemoteServer {
                             "inputTokens", e.inputTokens(),
                             "outputTokens", e.outputTokens()
                     )));
+                    // 广播的是 run 累计值（前端显示「本轮」）；落盘要折算成每轮增量
+                    recordUsage(System.getProperty("user.dir"), sessionId,
+                            e.inputTokens(), e.outputTokens());
                 }
                 case AgentEvent.ErrorEvent e -> {
                     log("Agent 错误：%s", e.message());
@@ -1562,6 +1638,11 @@ public class RemoteServer {
         if (agent != null) agent.setSessionId(id);
         String workDir = System.getProperty("user.dir");
         todoStore.replace(SessionManager.loadTodos(workDir, id));
+        // 用量序号是会话级的：恢复/切换会话时从 sidecar 已有最大 turn 续号，
+        // 否则重启后第一次落盘会把 turn 从 1 重号（历史行的 turn 已占用）。
+        resetUsageRun();
+        usageTurn = SessionManager.loadUsage(workDir, id).stream()
+                .mapToInt(SessionManager.UsageRecord::turn).max().orElse(0);
         rebindFileHistory(id);
         // 切换/新建会话后对话是新的（或由 JSONL 重建），MCP 指令提醒需要在新会话里再注入一次
         rearmMcpInstructionsIfMissing();
