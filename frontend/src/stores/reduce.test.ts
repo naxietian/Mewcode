@@ -207,6 +207,20 @@ describe('reduceEvent（检查点 / 回退 / 用量）', () => {
     expect(after).toBe(s);
   });
 
+  it('code_only 回滚不截断时间线（服务端对话未变），只补系统提示', () => {
+    let s = emptyStream();
+    s = reduceEvent(s, ev('checkpoint', { id: 0, recordCount: 2, userText: 'a', ts: 1, files: [] }));
+    s = reduceEvent(s, ev('replay_user', { text: '第二轮', record: 2 }));
+    s = reduceEvent(s, ev('replay_assistant', { text: '回答' }));
+    s = reduceEvent(s, ev('rewind', { id: 0, mode: 'code_only', userText: 'a', recordCount: 2 }));
+    // 对话块全保留：只有代码回滚，时间线不该像换了个会话
+    expect(s.blocks.filter((b) => b.kind === 'checkpoint')).toHaveLength(1);
+    expect(s.blocks.some((b) => b.kind === 'user' && b.text === '第二轮')).toBe(true);
+    expect(s.blocks.some((b) => b.kind === 'assistant' && b.text === '回答')).toBe(true);
+    expect(s.blocks[s.blocks.length - 1]?.kind).toBe('system');
+    expect(s.blocks[s.blocks.length - 1]?.text).toContain('只恢复代码');
+  });
+
   it('replay 帧保留 record 锚点，context_usage 不产生块', () => {
     let s = reduceEvent(emptyStream(), ev('replay_user', { text: 'x', record: 5 }));
     expect(s.blocks[0]?.record).toBe(5);

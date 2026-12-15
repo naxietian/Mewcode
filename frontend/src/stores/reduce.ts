@@ -236,6 +236,8 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
     case 'rewind': {
       // 找到同 id 的最后一块检查点，截断到它（含），再补一条系统提示。
       // 找不到 → 原样返回：服务端重放时前端可能先收到 rewind，容错。
+      // code_only 只回滚文件、服务端对话不动（truncatedRecords 恒为 0）→ 时间线不能
+      // 截断，否则用户会以为对话被删了；只补提示。
       const targetId = Number(d.id);
       let cut = -1;
       for (let i = state.blocks.length - 1; i >= 0; i--) {
@@ -246,6 +248,9 @@ export function reduceEvent(state: StreamState, env: Envelope): StreamState {
         }
       }
       if (cut < 0) return state;
+      if (d.mode === 'code_only') {
+        return push(state, { kind: 'system', text: `已回退到此检查点（${modeLabel(d.mode)}）` });
+      }
       const truncated: StreamState = { blocks: state.blocks.slice(0, cut + 1), nextId: state.nextId };
       return push(truncated, { kind: 'system', text: `已回退到此检查点（${modeLabel(d.mode)}）` });
     }
