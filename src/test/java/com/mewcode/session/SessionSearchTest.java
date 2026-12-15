@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -58,7 +59,7 @@ class SessionSearchTest {
                 "片段必须短于 120 字源文本，实际=" + match.snippet().length());
         assertTrue(match.snippet().startsWith("…"), "前文被裁剪应有省略号");
         assertTrue(match.snippet().endsWith("…"), "后文被裁剪应有省略号");
-        assertEquals(1, match.record(), "record 是 0 基行号，第二条记录为 1");
+        assertEquals(1, match.record(), "record 是 loadSession 下标，第二条记录为 1");
         assertEquals("assistant", match.role());
         assertFalse(match.snippet().isBlank());
     }
@@ -81,5 +82,100 @@ class SessionSearchTest {
         assertEquals(3, SessionSearch.search(wd, "回滚", 50).stream()
                 .filter(h -> h.sessionId().equals("multi"))
                 .findFirst().orElseThrow().matches().size(), "每会话最多 3 条");
+    }
+
+    @Test
+    void recordIndexMatchesLoadSessionSkippedLines(@TempDir Path tempDir) throws Exception {
+        // loadSession 会跳过空行、坏行、既无文本又无工具块的记录；record 下标必须与它一致，
+        // 否则 Task 9 的“搜索跳转”会落到错误的记录上。
+        String wd = tempDir.toString();
+        Path dir = Files.createDirectories(tempDir.resolve(".mewcode").resolve("sessions"));
+        Files.writeString(dir.resolve("align.jsonl"), """
+                {"role":"user","content":"第一条"}
+
+                {"role":"assistant",
+                {"role":"assistant","content":""}
+                {"role":"user","content":"回滚在这里"}
+                """);
+        // 带工具块的记录没有文本，但 loadSession 会保留 → 也必须占一个下标
+        Files.writeString(dir.resolve("align2.jsonl"), """
+                {"role":"user","content":"开始"}
+                {"role":"assistant","content":"","tool_uses":[{"tool_use_id":"t1","tool_name":"Read","arguments":{}}]}
+                {"role":"user","content":"回滚在工具之后"}
+                """);
+
+        List<SessionManager.SessionMessage> messages = SessionManager.loadSession(wd, "align");
+        assertEquals(2, messages.size(), "空行/坏行/空 assistant 记录都不产出");
+        int expected = -1;
+        for (int i = 0; i < messages.size(); i++) {
+            if (messages.get(i).content().contains("回滚")) expected = i;
+        }
+        assertEquals(1, expected, "真实消息在 loadSession 里的下标应为 1");
+        var hit = SessionSearch.search(wd, "回滚", 10).stream()
+                .filter(h -> h.sessionId().equals("align")).findFirst().orElseThrow();
+        assertEquals(expected, hit.matches().get(0).record());
+
+        List<SessionManager.SessionMessage> withTools = SessionManager.loadSession(wd, "align2");
+        assertEquals(3, withTools.size(), "带工具块的无文本记录 loadSession 会保留");
+        int expectedWithTools = -1;
+        for (int i = 0; i < withTools.size(); i++) {
+            if (withTools.get(i).content().contains("回滚")) expectedWithTools = i;
+        }
+        assertEquals(2, expectedWithTools);
+        var toolHit = SessionSearch.search(wd, "回滚", 10).stream()
+                .filter(h -> h.sessionId().equals("align2")).findFirst().orElseThrow();
+        assertEquals(expectedWithTools, toolHit.matches().get(0).record());
+    }
+
+    @Test
+    void toleratesNullJsonLineAndExpandingLowercase(@TempDir Path tempDir) throws Exception {
+        String wd = tempDir.toString();
+        Path dir = Files.createDirectories(tempDir.resolve(".mewcode").resolve("sessions"));
+        // 字面量 null 会让 MAPPER.readValue 返回 null：不能 NPE，也不占 record 下标
+        Files.writeString(dir.resolve("nullline.jsonl"),
+                "null\n{\"role\":\"user\",\"content\":\"回滚 null 行\"}\n");
+        var nullHit = SessionSearch.search(wd, "回滚", 10).stream()
+                .filter(h -> h.sessionId().equals("nullline")).findFirst().orElseThrow();
+        assertEquals(0, nullHit.matches().get(0).record(), "null 行不算记录");
+
+        // U+0130 小写后长度翻倍（成为两个字符），命中下标会超过原文长度；
+        // 片段必须把下标夹回 [0, content.length()]，否则会 500
+        String turkish = "İ".repeat(30) + "rollback";
+        Files.writeString(dir.resolve("turkish.jsonl"),
+                "{\"role\":\"assistant\",\"content\":\"" + turkish + "\"}\n");
+        var turkishHit = SessionSearch.search(wd, "rollback", 10).stream()
+                .filter(h -> h.sessionId().equals("turkish")).findFirst().orElseThrow();
+        assertEquals(1, turkishHit.matches().size(), "命中不能因下标越界而抛异常");
+    }
+
+    @Test
+    void matchesMixedCaseAsciiQuery(@TempDir Path tempDir) throws Exception {
+        String wd = tempDir.toString();
+        SessionManager.saveMessage(wd, "case", "assistant", "Rollback DONE");
+
+        var hit = SessionSearch.search(wd, "rollback", 10).stream()
+                .filter(h -> h.sessionId().equals("case")).findFirst().orElseThrow();
+        var match = hit.matches().get(0);
+        assertEquals(0, match.record());
+        assertTrue(match.snippet().contains("【Rollback】"),
+                "大小写不敏感命中，片段按原文高亮，实际=" + match.snippet());
+    }
+
+    @Test
+    void breaksMtimeTiesByFileName(@TempDir Path tempDir) throws Exception {
+        String wd = tempDir.toString();
+        Path dir = Files.createDirectories(tempDir.resolve(".mewcode").resolve("sessions"));
+        FileTime same = FileTime.fromMillis(1_700_000_000_000L);
+        for (String name : List.of("b.jsonl", "a.jsonl")) {
+            Path file = dir.resolve(name);
+            Files.writeString(file, "{\"role\":\"user\",\"content\":\"回滚\"}\n");
+            Files.setLastModifiedTime(file, same);
+        }
+
+        var hits = SessionSearch.search(wd, "回滚", 10);
+        assertEquals(2, hits.size());
+        assertEquals(List.of("a", "b"),
+                hits.stream().map(SessionSearch.Hit::sessionId).toList(),
+                "mtime 相同按文件名稳定排序");
     }
 }
