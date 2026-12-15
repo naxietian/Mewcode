@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mewcode.filehistory.FileHistory;
+import com.mewcode.remote.protocol.EventEnvelope;
+import com.mewcode.remote.protocol.SseHub;
 import com.mewcode.session.SessionManager;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -112,5 +114,44 @@ class RemoteReplayTest {
         assertEquals(List.of("checkpoint", "replay_user", "checkpoint", "replay_assistant"), types());
         assertEquals(1L, frames.get(0).getValue().get("id"));
         assertEquals(2L, frames.get(2).getValue().get("id"));
+    }
+
+    @Test
+    void historyIsPublishedOnlyOncePerHub() {
+        // 观察窗/切换留下的 hub 已持有同一批 replay_* 帧；切回时再灌一遍会让
+        // GET /messages 与前端时间线各叠一份（reduce 对 replay_* 是无条件追加的）
+        SseHub target = new SseHub(16, "s1");
+        List<EventEnvelope> cached = List.of(
+                new EventEnvelope("replay_user", 1, "s1", 0L, Map.of("text", "hi")));
+        boolean[] replayedFromDisk = {false};
+
+        assertTrue(RemoteServer.publishHistory(target, cached,
+                () -> replayedFromDisk[0] = true, target::publish));
+        assertEquals(1, target.buffered().size());
+
+        assertEquals(false, RemoteServer.publishHistory(target, cached,
+                () -> replayedFromDisk[0] = true, target::publish));
+        assertEquals(1, target.buffered().size());
+        assertEquals(false, replayedFromDisk[0]);
+
+        // /clear（以及切走时的 clear）会让前端时间线清空：缓冲从 clear 起才有效，
+        // 切回时必须重灌，否则回放到 clear 处就停成空时间线
+        target.markHistoryStale();
+        assertTrue(RemoteServer.publishHistory(target, cached,
+                () -> replayedFromDisk[0] = true, target::publish));
+        assertEquals(2, target.buffered().size());
+    }
+
+    @Test
+    void freshHubFallsBackToDiskReplay() {
+        SseHub target = new SseHub(16, "s1");
+        boolean[] replayedFromDisk = {false};
+
+        assertTrue(RemoteServer.publishHistory(target, List.of(),
+                () -> replayedFromDisk[0] = true, target::publish));
+        assertTrue(replayedFromDisk[0]);
+        // 空历史也算"已就绪"：重复切换不应再触发磁盘回放
+        assertEquals(false, RemoteServer.publishHistory(target, null,
+                () -> replayedFromDisk[0] = true, target::publish));
     }
 }

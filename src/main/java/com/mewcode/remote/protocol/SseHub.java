@@ -11,6 +11,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class SseHub {
 
+    // 当前缓冲是否已是一段"从头可重放"的完整历史。切到别的会话时它会随 hub 一起被保留，
+    // 切回时据此决定是否还要重灌历史——已完整则不重灌，否则缓冲里的 replay_* 会叠一份。
+    private volatile boolean historyComplete;
+
     private final String sessionId;
     private final SeqAllocator seqs = new SeqAllocator();
     private final EventRingBuffer buffer;
@@ -77,6 +81,24 @@ public final class SseHub {
 
     public String sessionId() {
         return sessionId;
+    }
+
+    /** 缓冲是否已是一段从头可重放的完整历史（{@code GET /messages} 可直接回放）。 */
+    public boolean hasCompleteHistory() {
+        return historyComplete;
+    }
+
+    /** 标记缓冲已持有完整历史：切回该会话时不必再重灌，避免 replay_* 帧重复。 */
+    public void markHistoryComplete() {
+        historyComplete = true;
+    }
+
+    /**
+     * 标记缓冲不再能整段重放（{@code clear} 会清掉前端时间线，其后的缓冲从 clear 起才有效）。
+     * 切回该会话时必须重灌历史，否则前端回放后时间线为空。
+     */
+    public void markHistoryStale() {
+        historyComplete = false;
     }
 
     public int clientCount() {

@@ -123,7 +123,7 @@ POST /messages
 - `POST /sessions` → 新建会话 `{ "sessionId": "…", "seq": 0 }`；执行中返回 409 `busy`。
 - `POST /sessions/{id}/activate` → 切到该会话并回放历史 `{ "sessionId": "…", "seq": n }`；执行中 409 `busy`；**目标会话没有落盘消息时按"新建同 id 空会话"处理**（2026-12-11 改：先前 404 会让前端在"新建后没发消息就切走/重启"时卡住）。切换后下行会先发 `commands`、`connected`，再发 `replay_user` / `replay_assistant`、工具 `tool_use` / `tool_result` 与按记录位置补发的 `checkpoint`（v1.4 起工具块也回放，见下条）。
 - **存储来源**：列表与 activate 都读项目目录下 `.mewcode/sessions/<id>.jsonl`（每行一条消息；空文件/坏行跳过，不占列表）。远程服务只读这份文件，写入仍由 Agent 落盘。
-- activate 会把磁盘消息转成 `replay_user` / `replay_assistant` 以及工具 `tool_use` / `tool_result` 帧灌入当前会话总线，因此 `GET .../messages` 返回的是"激活后的缓冲"，与 SSE 同构。v1.4 起回放帧带 `record` 锚点（0-based，见 events.md §3.4.3），并按记录位置补发 `checkpoint` 帧；`compact` / `usage` / `context_usage` 不重放（events.md §3.4.4）。
+- activate 会把磁盘消息转成 `replay_user` / `replay_assistant` 以及工具 `tool_use` / `tool_result` 帧灌入当前会话总线（目标总线已持有该会话完整历史时跳过重灌，避免 `replay_*` 帧重复），因此 `GET .../messages` 返回的是"激活后的缓冲"，与 SSE 同构。v1.4 起回放帧带 `record` 锚点（0-based，见 events.md §3.4.3），并按记录位置补发 `checkpoint` 帧；`compact` / `usage` / `context_usage` 不重放（events.md §3.4.4）。
 
 ### 5.3.2 `/clear` 与 `/resume`（输入框斜杠命令，无 REST 响应体）
 

@@ -1009,6 +1009,9 @@ public class RemoteServer {
                             // 仍挂在旧总线上的客户端：先清屏，再把新会话 id 告诉它。前端收到
                             // connected 后切 currentId → 拉新会话历史并重连到新总线。
                             previousHub.publish("clear", Map.of());
+                            // clear 会清空前端时间线：旧总线的缓冲从这一刻起不再能整段重放，
+                            // 之后切回该会话时必须重灌历史，否则回放到 clear 处会清成空时间线。
+                            previousHub.markHistoryStale();
                             previousHub.publish("connected",
                                     Map.of("session", sessionId, "cwd", workDir));
                         }
@@ -1225,6 +1228,8 @@ public class RemoteServer {
             // connected 后 setCurrent → 重新 activate（已是当前会话，no-op）+ 拉
             // /messages 重放 + 连新总线，不需要自己理解重放帧。
             previousHub.publish("clear", Map.of());
+            // 同 /clear：缓冲从 clear 起才有效，切回旧会话时得重灌历史。
+            previousHub.markHistoryStale();
             previousHub.publish("connected",
                     Map.of("session", sessionId, "cwd", workDir));
         }
@@ -1561,15 +1566,36 @@ public class RemoteServer {
         resetSession(targetId, SessionManager.rebuildConversation(messages));
         // 切到目标会话自己的总线：观察窗/重连的 Last-Event-ID 只在这条总线内解释
         hub = hubs.forSession(targetId);
+        publishHistory(hub, sessionBuffers.get(targetId), () -> replayMessages(messages), this::publish);
+    }
 
-        List<EventEnvelope> cached = sessionBuffers.get(targetId);
+    /**
+     * 把目标会话的历史灌进它的总线：仅当该总线还没持有完整历史时才写。
+     *
+     * <p>服务端启动/首次激活时目标总线是空的，历史必须灌；而观察窗或此前切换留下的 hub
+     * 可能已经持有同一批 {@code replay_*} 帧（{@link SessionHubs} 只按容量淘汰、不清空），
+     * 再灌一遍就会让 {@code GET /messages} 与前端时间线重复。此时直接跳过——保留下来的
+     * 帧本身就是正确的历史，客户端重连后本来就会重拉 {@code /messages}。
+     *
+     * <p>抽成静态方法（纯逻辑、不起 Javalin）是为了用单测锁住"只发一次"的约定。
+     *
+     * @return 是否真的写入：已持有完整历史返回 {@code false}
+     */
+    static boolean publishHistory(SseHub target, List<EventEnvelope> cached,
+                                  Runnable replayFromDisk,
+                                  BiConsumer<String, Object> sink) {
+        if (target.hasCompleteHistory()) {
+            return false;
+        }
         if (cached != null && !cached.isEmpty()) {
             for (EventEnvelope frame : cached) {
-                publish(frame.type(), frame.data());
+                sink.accept(frame.type(), frame.data());
             }
-            return;
+        } else {
+            replayFromDisk.run();
         }
-        replayMessages(messages);
+        target.markHistoryComplete();
+        return true;
     }
 
     /** 进程内没留档（如重启后）时，从磁盘消息重建：文本 + 工具调用链。 */
@@ -1658,6 +1684,11 @@ public class RemoteServer {
 
     /** 重置会话相关状态；{@code conv} 为 null 表示新会话（空对话）。 */
     private void resetSession(String id, ConversationManager conv) {
+        // 被换下的旧总线的缓冲已是一段完整历史（可能之后还会被 publish 一条 clear 标脏），
+        // 之后切回该会话就不该再重灌同一批帧。
+        if (hub != null && !id.equals(hub.sessionId())) {
+            hub.markHistoryComplete();
+        }
         sessionId = id;
         conversation = conv != null ? conv : new ConversationManager();
         if (agent != null) agent.setSessionId(id);
