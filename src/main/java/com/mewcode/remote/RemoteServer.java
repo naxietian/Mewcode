@@ -1581,8 +1581,9 @@ public class RemoteServer {
 
     /** 进程内没留档（如重启后）时，从磁盘消息重建：文本 + 工具调用链。 */
     private void replayMessages(List<SessionManager.SessionMessage> messages) {
-        // 回放锚点（Task 4）：每条消息带 record 序号，检查点按 recordCount 插在对应消息之前，
-        // 前端时间线才能把检查点挂到正确的那一轮上（record 从 0 开始，和 JSONL 行号一致）。
+        // 回放锚点（Task 4/T11）：每条消息带 record 序号，检查点按 recordCount 插在对应消息之前，
+        // 前端时间线才能把检查点挂到正确的那一轮上。record 从 0 开始，是 SessionManager.loadSession
+        // 的记录下标（跳过空行/坏行/空记录），不是 JSONL 物理行号；搜索命中的 record 同口径。
         String workDir = System.getProperty("user.dir");
         var checkpoints = new ArrayList<>(new FileHistory(workDir, sessionId).getSnapshots());
         checkpoints.sort(Comparator.comparingInt(FileHistory.Snapshot::recordCount));

@@ -4,7 +4,7 @@
 > 规则：每通过一个审批点，更新本文件的「当前阶段 / 已完成 / 下一步」三节。
 
 **项目**：mewcode-java 可视化前端 v1（TUI 内核已有，补 Web 前端 + Electron 壳）
-**更新**：2026-12-14
+**更新**：2026-12-15
 
 ## 协作约定（任何会话、任何分叉都必须遵守）
 
@@ -39,6 +39,16 @@
 - 阶段 4 关账并归档（2026-12-14）：自动项 `accept-m4.ps1` **6/6 可复现** + 手工 B/C/D/E 全 PASS + reviewer 终审问题清零；发布归档 **`desktop\release30`**（setup.exe 218,119,812B @19:41:39、win-unpacked.zip 256.41MB、`SHA256SUMS.txt`、`README-release30.md`）。
 - 复验轮修复（全部计划外、已进主线）：发送无反应（TodoWrite schema NPE）、`/plan` 卡死（计划路径反斜杠未豁免 + ExitPlanMode 失败仍结束回合 + 远程模式不恢复权限）、命令回显与紧贴参数、终端不可用（`java.io.tmpdir` 固定到 userData）、终端满屏红（PSReadLine 历史路径）、右键菜单只在右键弹（`Menu.ContextMenu`）、观察窗「未活动」（localStorage + `storage` 事件）。
 - 关账后热修（2026-12-13 17:5x）：**"发消息没反应"** 根因是 `TodoWriteTool.schema()` 返回裸 JSON Schema，`ToolRegistry` 在 openai 协议下 `Map.of(base.get("name")…)` 拿到 null 直接 NPE，每轮 `agentLoop` 首行崩溃；已修 schema + 补注册表级回归测试，并让 `Agent` 在 `LoopComplete(0)` 之前把异常当 `ErrorEvent` 抛出（此前错误被静默吞掉）。详见下文「2026-12-13 发送无反应的根因」。
+
+**阶段 5（m5）D 方向（会话与记忆）关账**（2026-12-15）：
+
+- [x] 检查点：每轮落 `FileHistory` 快照（`Snapshot{id, recordCount, userText, files}`），`checkpoint` 事件驱动时间线分隔标记；`GET /sessions/{id}/checkpoints` + `.../{cid}/preview`。
+- [x] 三档回滚：`POST /sessions/{id}/rewind`（`code_and_conversation` / `conversation_only` / `code_only`），先截断对话再回滚文件、最后丢弃后续快照；`409 busy/wrong_session`、`410 snapshot_expired`；`rewind` 事件实时通知。
+- [x] 跨会话搜索：`GET /search?q=&limit=` 全文扫描 `.mewcode/sessions/*.jsonl`；`record` 口径 = `SessionManager.loadSession` 记录空间（跳过空行/坏行/空记录），搜索面板按 record 跳到对应块。
+- [x] 用量落盘：`.usage.jsonl` 侧车 + `GET /sessions/{id}/usage`（逐轮 + 累计，缺失时 200 空数据降级）；上下文占用条 + `context_usage` 事件。
+- [x] 压缩可视化：`compact` 事件带 `summaryChars / keepCount / beforeTokens / afterTokens`，时间线压缩分隔条；手动 `/compact` 成功改发事件而非 `system` 消息。
+- [x] 协议 v1.4（`events.md` §3.4、`transport.md` §5.5–5.7）+ `scripts/accept-m5.ps1`（模型无关冒烟）。
+- [x] 结论（一行）：D 方向四项（检查点/回滚、跨会话搜索、用量、压缩可视化）全部落地，前端 **153** 项 + 后端 gradle 套件全绿，协议升到 v1.4。
 
 ## 阶段 3 收尾（2026-12-13，完成）
 

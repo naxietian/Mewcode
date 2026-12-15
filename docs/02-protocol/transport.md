@@ -1,6 +1,6 @@
-# 传输契约 v1.3（阶段 4 已关账）
+# 传输契约 v1.4（阶段 5 D 方向已实现）
 
-> 状态：**v1.0 已批准（2026-12-07）；v1.1 `/terminal` 终端帧；v1.2 观察模式；v1.3 终审对齐（见版本记录）**。上位文件：[events.md](events.md)、[architecture.md](../01-architecture.md)
+> 状态：**v1.0 已批准（2026-12-07）；v1.1 `/terminal` 终端帧；v1.2 观察模式；v1.3 终审对齐；v1.4 检查点/回滚/搜索/用量端点（见版本记录）**。上位文件：[events.md](events.md)、[architecture.md](../01-architecture.md)
 > 内容：端点表、SSE 细节、WS 帧、REST 约定、鉴权、生命周期时序、幂等与错误处理。
 > 与 events.md 的分工：events.md 定义**事件语义**，本文定义**它们怎么在路上走**。
 
@@ -17,6 +17,11 @@
 | `GET` | `/approvals` | 查询未决审批 | 前端（重连/刷新时） |
 | `GET` | `/sessions` | 会话列表 | 前端（F1） |
 | `GET` | `/sessions/{id}/messages` | 会话历史 | 前端（F1，可选走重放） |
+| `GET` | `/sessions/{id}/checkpoints` | 检查点列表（时间线分隔标记） | 前端（阶段 5） |
+| `GET` | `/sessions/{id}/checkpoints/{cid}/preview` | 检查点预览（受影响文件清单） | 前端（阶段 5） |
+| `POST` | `/sessions/{id}/rewind` | 回滚到检查点（对话/代码三档） | 前端（阶段 5） |
+| `GET` | `/sessions/{id}/usage` | 会话 token 用量（逐轮 + 累计） | 前端（阶段 5） |
+| `GET` | `/search` | 跨会话全文搜索 | 前端（阶段 5） |
 | `GET` | `/healthz` | 就绪探测 | 壳 |
 
 **不做**：`GET /events` 之外的第二条下行通道；`WS` 上的事件回放；任何写操作走 `GET`。
@@ -113,12 +118,12 @@ POST /messages
 
 ### 5.3 会话
 
-- `GET /sessions` → `{ "sessions": [ {sessionId, title, updatedAt, messageCount, current} ], "currentId": "…" }`；`current` 标记服务端当前激活的会话。
+- `GET /sessions` → **JSON 数组** `[ {sessionId, title, updatedAt, messageCount, current} ]`（v1.4 勘误：实现返回数组、无 `currentId` 外层对象；`current` 标记服务端当前激活的会话，无当前会话时把活动会话补在首位）。
 - `GET /sessions/{id}/messages` → 本进程缓冲的历史事件（与 SSE 同结构、带 `seq`，可直接 `apply` 回放）；额外带 `settledPermissions`（id → `allow`/`deny`）与 `settledQuestions`（id → `answered`），供前端把刷新前的旧审批/追问卡置灰。
 - `POST /sessions` → 新建会话 `{ "sessionId": "…", "seq": 0 }`；执行中返回 409 `busy`。
 - `POST /sessions/{id}/activate` → 切到该会话并回放历史 `{ "sessionId": "…", "seq": n }`；执行中 409 `busy`；**目标会话没有落盘消息时按"新建同 id 空会话"处理**（2026-12-11 改：先前 404 会让前端在"新建后没发消息就切走/重启"时卡住）。切换后下行会先发 `commands`、`connected`，再发 `replay_user` / `replay_assistant`（v1 工具块不回放）。
 - **存储来源**：列表与 activate 都读项目目录下 `.mewcode/sessions/<id>.jsonl`（每行一条消息；空文件/坏行跳过，不占列表）。远程服务只读这份文件，写入仍由 Agent 落盘。
-- activate 会把磁盘消息转成 `replay_user` / `replay_assistant` 以及工具 `tool_use` / `tool_result` 帧灌入当前会话总线，因此 `GET .../messages` 返回的是"激活后的缓冲"，与 SSE 同构。
+- activate 会把磁盘消息转成 `replay_user` / `replay_assistant` 以及工具 `tool_use` / `tool_result` 帧灌入当前会话总线，因此 `GET .../messages` 返回的是"激活后的缓冲"，与 SSE 同构。v1.4 起回放帧带 `record` 锚点（0-based，见 events.md §3.4.3），并按记录位置补发 `checkpoint` 帧；`compact` / `usage` / `context_usage` 不重放（events.md §3.4.4）。
 
 ### 5.3.1 工具输出流（`tool_output_chunk`）
 
@@ -131,6 +136,33 @@ POST /messages
 
 - 所有响应 `Content-Type: application/json`；错误体 `{ "code": "...", "message": "..." }`（见 events.md §7）。
 - 不接受 `text/plain` 隐式转换；缺 `Content-Type` 视为 400。
+
+### 5.5 检查点与回滚（v1.4 新增）
+
+- `GET /sessions/{id}/checkpoints` → `200 { "checkpoints": [ { "id": 3, "recordCount": 18, "userText": "…", "ts": 1767000000123, "files": ["D:/proj/src/Main.java"] } ] }`；`ts` 为毫秒 epoch，`files[]` 是纳入快照的已跟踪文件**绝对路径**（`FileHistory.trackEdit` 存 `toAbsolutePath()`）。未知会话返回空列表，不 404。
+- `GET /sessions/{id}/checkpoints/{cid}/preview` → 只读预览，不落盘：
+  - 200 → `{ "userText": "…", "recordCount": 18, "files": [ { "path": "D:/proj/src/Main.java", "status": "modified" } ] }`；`status` ∈ `modified` / `deleted` / `created`，内容未变的文件不列出。
+  - 400 → `{ "error": "invalid_checkpoint_id" }`（`cid` 非数字）。
+  - 410 → `{ "error": "snapshot_expired" }`（检查点不存在或快照已被丢弃）。
+- `POST /sessions/{id}/rewind` 请求体 `{ "id": 3, "mode": "code_and_conversation" }`（字段是 `id`，不是 `checkpointId`；`mode` 三档见 events.md §3.4.1）：
+  - 200 → `{ "changedFiles": ["D:/proj/src/Main.java"], "truncatedRecords": 18, "mode": "code_and_conversation" }`。`truncatedRecords` 是**截断后实际保留的记录数**（字段名沿用历史命名；`code_only` 不动对话，恒为 0）；`changedFiles` 为实际回滚/删除的文件绝对路径（`conversation_only` 为空）；`mode` 为生效模式。成功后 SSE 追加下发 `rewind` 事件。
+  - 400 → `{ "error": "invalid_checkpoint_id" }`（`id` 缺失/非数字）或 `{ "error": "invalid_mode" }`（`mode` 不在三档内）。
+  - 409 → `{ "error": "busy" }`（正在执行回合）或 `{ "error": "wrong_session" }`（目标不是当前活动会话；回滚只作用于活动会话）。
+  - 410 → `{ "error": "snapshot_expired" }`（检查点不存在/已过期）。
+- 执行顺序固定：先截断对话并重建上下文，再回滚文件，最后丢弃该检查点之后的快照（`code_only` 也不允许再回到"未来"）；代码回滚失败只影响 `changedFiles`，对话已停在检查点。
+
+### 5.6 用量（v1.4 新增）
+
+- `GET /sessions/{id}/usage` → `200 { "turns": [ { "turn": 1, "input": 1234, "output": 567 } ], "totals": { "input": 1234, "output": 567 } }`。
+- 数据来自 `.mewcode/sessions/<id>.usage.jsonl` 侧车（每轮一行，重启后仍在）；`turns` 是逐轮增量，`totals` 为累计。`input`/`output` 只统计 token，不算钱。
+- 侧车缺失或会话未知 → **200 + 空 `turns` + 零 `totals`**（不 404，前端安全降级为"暂无数据"）；`usage` SSE 事件仍是 run 累计值，两者口径不同。
+
+### 5.7 跨会话搜索（v1.4 新增）
+
+- `GET /search?q=<关键词>&limit=<n>` → `200 { "results": [ { "sessionId": "…", "title": "…", "mtime": 1767000000123, "matches": [ { "role": "user", "snippet": "…【关键词】…", "record": 3 } ] } ] }`。
+- 扫描范围：会话目录下最近 200 个 `.jsonl`（跳过 >8MB 的文件），按文件 mtime 倒序；单会话最多 3 条命中；`limit` 限制返回的会话数（默认 50，夹到 1..100）。
+- `q` 缺失/空白 → `200 { "results": [] }`（**不报 400**，前端空查询不展示结果）；扫描异常 → `500 { "error": "search_failed" }`。
+- `record` 口径同 events.md §3.4.3（`loadSession` 记录空间，不是 JSONL 物理行号）；`snippet` 把命中文本用 `【】` 包裹、前后各留约 40 字；命中工具/系统记录时前端按记录粒度跳到下一条可见用户/助手块（events.md §3.4.3）。
 
 ## 6. 生命周期时序
 
@@ -225,6 +257,7 @@ POST /messages
 | v1.1 | 2026-12-13 | 新增 `/terminal` 终端帧（§10）；端点表补一行 |
 | v1.2 | 2026-12-13 | 新增观察模式（§11）：`/events?session=` 路由、只读规则 |
 | v1.3 | 2026-12-14 | 终审对齐：`connected` 删 `serverVersion`；`POST /messages` 实际只回 `{accepted:true}`；终端 open 不再回放历史（`buffered` 恒空） |
+| v1.4 | 2026-12-15 | 阶段 5 D 方向：新增 §5.5 检查点/预览/回滚、§5.6 用量、§5.7 跨会话搜索；勘误 `GET /sessions` 实为数组、回滚体字段为 `id`、空 `q` 不报 400 |
 
 ## 11. 观察模式（`?session=`，v1.2 新增）
 
