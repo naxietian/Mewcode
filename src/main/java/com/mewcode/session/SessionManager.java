@@ -114,10 +114,31 @@ public class SessionManager {
     public record SessionInfo(String id, String firstMessage, int messageCount,
                               long fileSize, String gitBranch, Instant modTime) {}
 
+    /**
+     * 一次用量采样，按轮次落盘到 `<sid>.usage.jsonl` 侧车里。
+     * {@code input}/{@code output} 为当轮 token 数，{@code ts} 为 epoch 秒。
+     */
+    public record UsageRecord(int turn, int input, int output, long ts) {}
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** 用量侧车后缀。会话列表、记录计数等只认主 jsonl，必须排除它。 */
+    private static final String USAGE_SUFFIX = ".usage.jsonl";
 
     private static Path sessionsDir(String workDir) {
         return Path.of(workDir, ".mewcode", "sessions");
+    }
+
+    /** 会话主文件路径；workDir/sessionId 为空时返回 null（调用方按 no-op 处理）。 */
+    private static Path sessionFile(String workDir, String sessionId) {
+        if (workDir == null || workDir.isBlank() || sessionId == null || sessionId.isBlank()) return null;
+        return sessionsDir(workDir).resolve(sessionId + ".jsonl");
+    }
+
+    /** 用量侧车路径；参数为空时返回 null。 */
+    private static Path usageFile(String workDir, String sessionId) {
+        if (workDir == null || workDir.isBlank() || sessionId == null || sessionId.isBlank()) return null;
+        return sessionsDir(workDir).resolve(sessionId + USAGE_SUFFIX);
     }
 
     // ---- ID generation ----
@@ -295,6 +316,108 @@ public class SessionManager {
             // return whatever we collected so far
         }
         return messages;
+    }
+
+    // ---- Truncation ----
+
+    /**
+     * 返回会话文件的记录条数（非空行数）。文件不存在、参数为空或读失败都返回 0。
+     * 与 {@link #loadSession} 采用同一套"跳过空行"口径，保证计数和恢复出的条数一致。
+     */
+    public static int recordCount(String workDir, String sessionId) {
+        Path file = sessionFile(workDir, sessionId);
+        if (file == null || !Files.exists(file)) return 0;
+        try (Stream<String> lines = Files.lines(file)) {
+            return (int) lines.filter(line -> !line.isBlank()).count();
+        } catch (IOException ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * 保留会话文件的前 {@code keepRecords} 条记录，返回实际保留条数。
+     * 先写 `<sid>.jsonl.tmp` 再原子替换，避免中途失败把会话截成半截。
+     * {@code keepRecords < 0} 抛 {@link IllegalArgumentException}；大于等于当前条数时
+     * 原样重写（no-op）；目标文件不存在时按 0 条处理并写出空文件。
+     * 参数为空时 no-op 返回 0。
+     */
+    public static int truncateTo(String workDir, String sessionId, int keepRecords) {
+        if (keepRecords < 0) {
+            throw new IllegalArgumentException("keepRecords must be >= 0, was " + keepRecords);
+        }
+        Path file = sessionFile(workDir, sessionId);
+        if (file == null) return 0;
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        try {
+            List<String> kept;
+            if (Files.exists(file)) {
+                try (Stream<String> lines = Files.lines(file)) {
+                    kept = lines.filter(line -> !line.isBlank()).limit(keepRecords).toList();
+                }
+            } else {
+                kept = List.of();
+            }
+            Files.createDirectories(file.getParent());
+            Files.write(tmp, kept, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            try {
+                Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                // 少数文件系统不支持原子移动（或不允许覆盖已存在目标），退化为同目录普通替换
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return kept.size();
+        } catch (IOException e) {
+            // 截断失败时原文件保持不变；清掉可能残留的临时文件，别让它污染目录
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+                // 清理失败也不影响原会话
+            }
+            return recordCount(workDir, sessionId);
+        }
+    }
+
+    // ---- Usage sidecar ----
+
+    /**
+     * 追加一条用量采样到 `<sid>.usage.jsonl`（与会话主日志分开，覆盖/截断主日志不影响它）。
+     * 写入失败静默（best-effort）；参数为空时 no-op。{@code ts} 为当前 epoch 秒。
+     */
+    public static void saveUsage(String workDir, String sessionId, int turn, int input, int output) {
+        Path file = usageFile(workDir, sessionId);
+        if (file == null) return;
+        try {
+            Files.createDirectories(file.getParent());
+            String json = MAPPER.writeValueAsString(
+                    new UsageRecord(turn, input, output, Instant.now().getEpochSecond())) + "\n";
+            Files.writeString(file, json, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException ignored) {
+            // 尽力而为：用量统计失败不该打断正在进行的对话
+        }
+    }
+
+    /**
+     * 读取用量侧车。文件不存在或参数为空返回空列表；坏行跳过，不让脏数据毒化统计。
+     */
+    public static List<UsageRecord> loadUsage(String workDir, String sessionId) {
+        Path file = usageFile(workDir, sessionId);
+        if (file == null || !Files.exists(file)) return List.of();
+        List<UsageRecord> usage = new ArrayList<>();
+        try (BufferedReader reader = Files.newBufferedReader(file)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank()) continue;
+                try {
+                    UsageRecord record = MAPPER.readValue(line, UsageRecord.class);
+                    if (record != null) usage.add(record);
+                } catch (IOException ignored) {
+                    // skip malformed lines
+                }
+            }
+        } catch (IOException ignored) {
+            // return whatever we collected so far
+        }
+        return usage;
     }
 
     // ---- Compaction-boundary scanning ----
@@ -481,6 +604,8 @@ public class SessionManager {
         List<SessionInfo> sessions = new ArrayList<>();
         try (Stream<Path> paths = Files.list(baseDir)) {
             paths.filter(p -> p.toString().endsWith(".jsonl"))
+                 // 用量侧车也以 .jsonl 结尾，必须排除，否则会被当成独立会话
+                 .filter(p -> !p.getFileName().toString().endsWith(USAGE_SUFFIX))
                  .filter(Files::isRegularFile)
                  .forEach(p -> {
                      String fileName = p.getFileName().toString();
