@@ -22,7 +22,7 @@ import { reduceTodos } from './stores/reduce';
 import { useUiStore } from './stores/ui';
 import { resolveColorScheme, theme } from './theme';
 import type { Answer } from './components/QuestionCard';
-import type { CommandsPayload, Envelope } from './types/protocol';
+import type { Checkpoint, CommandsPayload, ContextUsagePayload, Envelope, FilePreview } from './types/protocol';
 
 // 桌面壳用 nativeTheme 控制 prefers-color-scheme；浏览器可用 ?theme=light|dark 强制（压过 localStorage）。
 const requestedScheme = resolveColorScheme(new URLSearchParams(window.location.search).get('theme'));
@@ -47,6 +47,19 @@ function ingestEvent(env: Envelope): void {
   useStreamStore.getState().apply(env);
 }
 
+/** checkpoint 帧 → 检查点；脏帧给安全默认值，别让时间线标记把整页带崩。 */
+function checkpointFromPayload(data: unknown): Checkpoint | null {
+  const raw = data as Partial<Checkpoint> | null | undefined;
+  if (!raw || typeof raw.id !== 'number' || !Number.isFinite(raw.id)) return null;
+  return {
+    id: raw.id,
+    recordCount: Number(raw.recordCount ?? 0),
+    userText: String(raw.userText ?? ''),
+    ts: Number(raw.ts ?? 0),
+    files: Array.isArray(raw.files) ? raw.files.map((file) => String(file)) : [],
+  };
+}
+
 export default function App() {
   const [seed] = useState(() => Number(new URLSearchParams(window.location.search).get('seed') ?? 0));
   /** 观察窗（spec AC-B5）：只读、固定目标会话、不开 WS 上行。 */
@@ -69,6 +82,13 @@ export default function App() {
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  /** 检查点地图：replay 的 checkpoint 帧先填，历史加载后再用 /checkpoints 对齐。 */
+  const [checkpoints, setCheckpoints] = useState<Record<number, Checkpoint>>({});
+  /**
+   * 上下文用量：当前没有渲染它的组件（状态栏只展示输入/输出 token），
+   * 先接住事件留在状态里，等上下文指示 UI 落地再接出去。
+   */
+  const [, setContextUsage] = useState<ContextUsagePayload | null>(null);
 
   // Ctrl+` 开关终端面板（spec AC-M4-C1）；只读观察窗不接管
   const readOnlyForKeys = observe.enabled;
@@ -108,6 +128,9 @@ export default function App() {
   const serverSessionRef = useRef<string | null>(null);
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
+  /** 历史加载/检查点刷新定义在连接 effect 里（共享 cancelled 与 conn）；回滚在 effect 外复用，故用 ref 暴露。 */
+  const loadHistoryRef = useRef<((sessionId: string) => Promise<void>) | null>(null);
+  const refreshCheckpointsRef = useRef<((sessionId: string) => Promise<void>) | null>(null);
 
   // 主窗口把当前会话同步到 localStorage；观察窗监听 storage 事件判断"未活动"
   useEffect(() => {
@@ -200,6 +223,32 @@ export default function App() {
           setPlanActive((env.data as { mode?: string } | null)?.mode === 'plan');
           return;
         }
+        if (env.type === 'checkpoint') {
+          const checkpoint = checkpointFromPayload(env.data);
+          if (checkpoint) setCheckpoints((map) => ({ ...map, [checkpoint.id]: checkpoint }));
+          ingestEvent(env);
+          return;
+        }
+        if (env.type === 'context_usage') {
+          setContextUsage((env.data as unknown as ContextUsagePayload | null) ?? null);
+          return;
+        }
+        if (env.type === 'rewind') {
+          // 回滚后 id 更大的检查点都已失效：从地图里删掉；兜底列表再拉一次对齐服务端
+          const rewindId = Number((env.data as { id?: number } | null)?.id);
+          if (Number.isFinite(rewindId)) {
+            setCheckpoints((map) => {
+              const kept: Record<number, Checkpoint> = {};
+              for (const [key, value] of Object.entries(map)) {
+                if (Number(key) <= rewindId) kept[Number(key)] = value;
+              }
+              return kept;
+            });
+            void refreshCheckpointsRef.current?.(currentId);
+          }
+          ingestEvent(env);
+          return;
+        }
         if (env.type === 'stream_text') setPhase('streaming');
         if (env.type === 'turn_complete' || env.type === 'loop_complete') {
           setPhase('idle');
@@ -220,16 +269,23 @@ export default function App() {
     });
     connRef.current = conn;
 
-    void (async () => {
+    /** 检查点兜底列表：replay 里没有 checkpoint 帧的老会话也保持地图与服务端一致。 */
+    async function refreshCheckpoints(sessionId: string) {
       try {
-        if (!observe.enabled && serverSessionRef.current !== currentId) {
-          const switched = await api.activateSession(currentId);
-          serverSessionRef.current = switched.sessionId;
-        }
+        const list = await api.listCheckpoints(sessionId);
+        if (!cancelled) setCheckpoints(Object.fromEntries(list.map((cp) => [cp.id, cp])));
+      } catch {
+        /* 检查点列表拿不到不打断对话；时间线只是少一层兜底 */
+      }
+    }
+
+    /** 拉历史 → 重放 → 接 SSE。初始进入与回滚成功后都走这里，重放前先 reset 避免重复入块。 */
+    async function loadHistory(sessionId: string) {
+      try {
         useStreamStore.getState().reset();
         useSessionStore.getState().setTodos([]);
         setUsage(null);
-        const history = await api.history(currentId);
+        const history = await api.history(sessionId);
         if (cancelled) return;
         history.events.forEach((env) => ingestEvent(env));
         // 刷新/切会话后保留最近一次用量（否则状态栏回到"用量 —"）
@@ -251,6 +307,7 @@ export default function App() {
         }
         setDecisions(settled);
         conn.start(history.seq);
+        await refreshCheckpoints(sessionId);
       } catch (e) {
         if (cancelled) return;
         if (e instanceof ApiError && e.status === 401) {
@@ -283,12 +340,39 @@ export default function App() {
         useSessionStore.getState().setTodos([]);
         conn.start(undefined);
       }
+    }
+    loadHistoryRef.current = loadHistory;
+    refreshCheckpointsRef.current = refreshCheckpoints;
+
+    void (async () => {
+      try {
+        if (!observe.enabled && serverSessionRef.current !== currentId) {
+          const switched = await api.activateSession(currentId);
+          serverSessionRef.current = switched.sessionId;
+        }
+      } catch (e) {
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 401) {
+          setLink('unauthorized');
+          return;
+        }
+        if (e instanceof ApiError && e.status === 409) {
+          setBanner('上一轮还在执行，等它结束再切换会话');
+          // 切换没生效：把侧栏选中项退回服务端仍在跑的会话，否则界面与实际会话不一致
+          if (serverSessionRef.current) setCurrent(serverSessionRef.current);
+          return;
+        }
+        // 其他激活失败不在这里收尾：下面的 loadHistory 还会试着拉历史并接上实时流
+      }
+      await loadHistory(currentId);
     })();
 
     return () => {
       cancelled = true;
       conn.stop();
       connRef.current = null;
+      loadHistoryRef.current = null;
+      refreshCheckpointsRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, currentId]);
@@ -361,6 +445,50 @@ export default function App() {
       return;
     }
     setDecisions((d) => decide({ decided: d }, id, 'allow').decided);
+  }
+
+  /**
+   * 三档回滚：先取预览文件清单（失败不阻断，只降级文案），再真正回滚；
+   * 成功后清空时间线并重放历史（loadHistory 内部先 reset，避免历史重复入块）。
+   */
+  async function handleRewind(checkpoint: Checkpoint, mode: string) {
+    if (observe.enabled) {
+      setBanner('观察窗只读，不能回滚');
+      return;
+    }
+    if (!currentId) return;
+    const target = checkpoints[checkpoint.id] ?? checkpoint;
+    // 预览只用于说清"还原了哪些文件"；拿不到明细也不影响回滚本身
+    let files: FilePreview[] | null = null;
+    try {
+      const preview = await api.previewCheckpoint(currentId, target.id);
+      files = preview.files;
+    } catch {
+      files = null;
+    }
+    try {
+      await api.rewindSession(currentId, target.id, mode);
+      useStreamStore.getState().reset();
+      void loadHistoryRef.current?.(currentId);
+      flashBanner(
+        setBanner,
+        files === null
+          ? '已回滚：文件明细不可用'
+          : files.length === 0
+            ? '已回滚：这次没有文件改动'
+            : `已回滚：已还原 ${files.length} 个文件`,
+      );
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setBanner('正在生成，稍后再回滚');
+        return;
+      }
+      if (e instanceof ApiError && e.status === 410) {
+        setBanner('该检查点已过期');
+        return;
+      }
+      setLastError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   /** 停止当前生成：后端打断 streamThread，已生成内容保留。 */
@@ -533,6 +661,7 @@ export default function App() {
               decisions={decisions}
               onDecide={handleDecide}
               onAnswer={handleAnswer}
+              onRewind={handleRewind}
               readOnly={observe.enabled}
             />
           </Box>
