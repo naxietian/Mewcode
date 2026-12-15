@@ -22,7 +22,14 @@ import { reduceTodos } from './stores/reduce';
 import { useUiStore } from './stores/ui';
 import { resolveColorScheme, theme } from './theme';
 import type { Answer } from './components/QuestionCard';
-import type { Checkpoint, CommandsPayload, Envelope, SearchHit, SearchMatch } from './types/protocol';
+import type {
+  Checkpoint,
+  CommandsPayload,
+  ContextUsagePayload,
+  Envelope,
+  SearchHit,
+  SearchMatch,
+} from './types/protocol';
 
 // 桌面壳用 nativeTheme 控制 prefers-color-scheme；浏览器可用 ?theme=light|dark 强制（压过 localStorage）。
 const requestedScheme = resolveColorScheme(new URLSearchParams(window.location.search).get('theme'));
@@ -260,7 +267,7 @@ export default function App() {
           return;
         }
         if (env.type === 'context_usage') {
-          const c = env.data as { used?: unknown; window?: unknown } | null;
+          const c = env.data as Partial<ContextUsagePayload> | null;
           setContextUsage(
             c && typeof c.used === 'number' && typeof c.window === 'number'
               ? { used: c.used, window: c.window }
@@ -336,7 +343,7 @@ export default function App() {
             setUsage({ input: u.inputTokens ?? 0, output: u.outputTokens ?? 0 });
             restoredUsage = true;
           } else if (!restoredContext && env.type === 'context_usage') {
-            const c = env.data as { used?: unknown; window?: unknown } | null;
+            const c = env.data as Partial<ContextUsagePayload> | null;
             if (c && typeof c.used === 'number' && typeof c.window === 'number') {
               setContextUsage({ used: c.used, window: c.window });
               restoredContext = true;
@@ -344,7 +351,8 @@ export default function App() {
           }
         }
         // 累计用量以服务端 totals 为准：拉一次后不再把 usage 事件增量相加（run 快照会重复计数）。
-        // 加载完成前状态栏「累计」为 0；失败也回退 0，不猜数。
+        // 加载完成前状态栏「累计」为 0；失败也回退 0，不猜数。即「累计」是打开会话时的快照，
+        // 之后 turn_complete 不重拉（按 spec 字面执行）。
         try {
           const report = await api.usage(sessionId);
           if (!cancelled) setUsageTotals(report.totals);

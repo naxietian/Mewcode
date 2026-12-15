@@ -1,9 +1,12 @@
 import { Group, Progress, Text } from '@mantine/core';
 import type { ContextUsage, Usage } from '../stores/ui';
 
-/** 用量缩写：≥1e6 用 M，≥1e3 用 k，保留一位小数；小数量原样。 */
+/**
+ * 用量缩写：≥1e6 用 M，≥1e3 用 k，保留一位小数；小数量原样。
+ * 四舍五入后到 1000k 的边界也归入 M（999_960 → 1.0M），避免出现 1000.0k。
+ */
 export function fmt(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (Math.round(n / 1_000) >= 1_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
   return String(n);
 }
@@ -37,7 +40,8 @@ export function StatusBar(props: {
   const session = props.sessionId ? props.sessionId.slice(0, 8) : '无会话';
   const totals = props.totals ?? { input: 0, output: 0 };
   const context = props.context;
-  const hasContext = context != null && context.window > 0;
+  // spec：used 或 window 为 0/缺失都不渲染压力条（没有可展示的占用）
+  const hasContext = context != null && context.window > 0 && context.used > 0;
   const ratio = hasContext ? context.used / context.window : 0;
   const level = pressureLevel(ratio);
   const percent = hasContext ? Math.min(100, Math.max(0, ratio * 100)) : 0;

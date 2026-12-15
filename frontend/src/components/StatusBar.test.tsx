@@ -26,6 +26,12 @@ describe('fmt（用量数字缩写）', () => {
     expect(fmt(1_000_000)).toBe('1.0M');
     expect(fmt(2_500_000)).toBe('2.5M');
   });
+
+  it('999_960 四舍五入到百万级，不显示 1000.0k', () => {
+    expect(fmt(999_960)).toBe('1.0M');
+    expect(fmt(999_999)).toBe('1.0M');
+    expect(fmt(999_499)).toBe('999.5k');
+  });
 });
 
 describe('StatusBar（本轮/累计用量与上下文压力）', () => {
@@ -58,5 +64,10 @@ describe('StatusBar（本轮/累计用量与上下文压力）', () => {
     expect(screen.queryByTestId('context-bar')).not.toBeInTheDocument();
     expect(screen.getByTestId('usage')).toHaveTextContent('本轮 —');
     expect(screen.getByTestId('usage-totals')).toHaveTextContent('累计 ↑0 ↓0');
+  });
+
+  it('used 为 0 时即使 window 有值也不渲染压力条', () => {
+    renderBar({ context: { used: 0, window: 100_000 } });
+    expect(screen.queryByTestId('context-bar')).not.toBeInTheDocument();
   });
 });

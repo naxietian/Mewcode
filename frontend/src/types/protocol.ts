@@ -192,6 +192,13 @@ export interface ErrorPayload {
 
 export interface CompactPayload {
   message: string;
+  /** 压缩摘要字数（旧事件可能缺失）。 */
+  summaryChars?: number;
+  /** 原样保留的消息条数（旧事件可能缺失）。 */
+  keepCount?: number;
+  /** 压缩前后的 token 估算（旧事件可能缺失）。 */
+  beforeTokens?: number;
+  afterTokens?: number;
 }
 
 export interface RetryPayload {
