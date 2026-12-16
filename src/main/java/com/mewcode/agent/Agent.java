@@ -25,6 +25,14 @@ import java.util.concurrent.*;
 
 public class Agent {
 
+    /**
+     * 首字延迟计时日志开关：默认关闭——TUI 下往 stderr 打行会污染界面，打印模式也不该多出输出。
+     * 复现"很久才出思考"时用 MEWCODE_TIMING=1（或 -Dmewcode.timing=true）启动，会看到
+     * [agent-slow] 一行，给出开流前本地开销（inject/schemas/compact）与等 provider 首帧的时间。
+     */
+    private static final boolean TIMING_TRACE =
+            Boolean.getBoolean("mewcode.timing") || System.getenv("MEWCODE_TIMING") != null;
+
     private static final int MAX_TOKENS_CEILING = 64_000;
     private static final int MAX_OUTPUT_RECOVERIES = 3;
 
@@ -178,7 +186,10 @@ public class Agent {
     }
 
     private void agentLoop(ConversationManager conv, BlockingQueue<AgentEvent> queue) {
+        // 首字延迟排查用：这之后到第一个流事件之间，用户界面没有任何产出。
+        long turnStartNanos = System.nanoTime();
         conv.injectLongTermMemory(instructions, memoryContent, skillSection);
+        long injectMs = (System.nanoTime() - turnStartNanos) / 1_000_000;
 
         int totalInput = 0, totalOutput = 0;
         int outputRecoveries = 0;
@@ -195,6 +206,7 @@ public class Agent {
         try {
         for (int iteration = 1; ; iteration++) {
             lastIteration = iteration;
+            long iterStartNanos = System.nanoTime();
             if (maxIterations > 0 && iteration > maxIterations) {
                 putSafe(queue, new AgentEvent.ErrorEvent(
                         "Agent reached maximum iterations (%d)".formatted(maxIterations)));
@@ -231,6 +243,7 @@ public class Agent {
                         })
                         .toList();
             }
+            long schemasMs = (System.nanoTime() - iterStartNanos) / 1_000_000;
 
             // Inject deferred tool names as system reminder
             //
@@ -303,8 +316,12 @@ public class Agent {
                 }
             } catch (Exception ignored) {}
 
+            long compactMs = (System.nanoTime() - iterStartNanos) / 1_000_000;
+
             var tools = iterToolSchemas;
             var streamQueue = client.stream(conv, tools);
+            long streamOpenMs = (System.nanoTime() - iterStartNanos) / 1_000_000;
+            long firstEventStartNanos = System.nanoTime();
 
             // Consume stream events, collect tool calls
             var text = new StringBuilder();
@@ -329,8 +346,19 @@ public class Agent {
                 }
 
                 if (event == null) {
+                    if (TIMING_TRACE) {
+                        System.err.println("[agent-slow] iter=%d first-event timeout after %ds"
+                                .formatted(iteration, waitSec));
+                    }
                     putSafe(queue, new AgentEvent.ErrorEvent("Stream timeout"));
                     return;
+                }
+                if (!streamIdleSeen && TIMING_TRACE) {
+                    // 开流前的服务端开销（记忆注入/schema 生成/压缩检查）应是个位数毫秒；
+                    // first-event 大说明等待在网关/provider 首帧上，不是本地计算。
+                    System.err.println("[agent-slow] iter=%d inject=%dms schemas=%dms compact=%dms open=%dms first-event=%dms"
+                            .formatted(iteration, injectMs, schemasMs, compactMs, streamOpenMs,
+                                    (System.nanoTime() - firstEventStartNanos) / 1_000_000));
                 }
                 streamIdleSeen = true;
 

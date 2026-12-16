@@ -32,6 +32,10 @@ import java.util.concurrent.LinkedBlockingQueue;
  */
 public class OpenAiCompatClient implements LlmClient {
 
+    /** 首字延迟计时日志开关，同 Agent.TIMING_TRACE：默认关闭，MEWCODE_TIMING=1 时打开。 */
+    private static final boolean TIMING_TRACE =
+            Boolean.getBoolean("mewcode.timing") || System.getenv("MEWCODE_TIMING") != null;
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final HttpClient httpClient;
@@ -97,7 +101,10 @@ public class OpenAiCompatClient implements LlmClient {
     private void doStream(ConversationManager conv, List<Map<String, Object>> tools,
                            BlockingQueue<StreamEvent> queue) throws Exception {
 
+        // 首字延迟排查用：body 序列化 / 建连+等响应头 / 等第一个 SSE chunk 三段分开计时
+        long startNanos = System.nanoTime();
         String body = buildRequestBody(com.mewcode.conversation.ToolPairing.ensure(conv.getMessages()), tools);
+        long bodyMs = (System.nanoTime() - startNanos) / 1_000_000;
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/chat/completions"))
@@ -110,6 +117,7 @@ public class OpenAiCompatClient implements LlmClient {
 
         HttpResponse<java.io.InputStream> response = httpClient.send(
                 request, HttpResponse.BodyHandlers.ofInputStream());
+        long headersMs = (System.nanoTime() - startNanos) / 1_000_000;
 
         int statusCode = response.statusCode();
         if (statusCode != 200) {
@@ -132,11 +140,20 @@ public class OpenAiCompatClient implements LlmClient {
         try (var reader = new BufferedReader(
                 new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
             String line;
+            boolean firstChunkLogged = false;
             while ((line = reader.readLine()) != null) {
                 if (line.isEmpty()) continue;       // blank SSE separator
                 if (line.startsWith(":")) continue;  // SSE comment
 
                 if (!line.startsWith("data: ")) continue;
+                if (!firstChunkLogged) {
+                    firstChunkLogged = true;
+                    if (TIMING_TRACE) {
+                        System.err.println("[llm-slow] body=%dms headers=%dms first-chunk=%dms status=%d"
+                                .formatted(bodyMs, headersMs,
+                                        (System.nanoTime() - startNanos) / 1_000_000, statusCode));
+                    }
+                }
                 String data = line.substring(6).trim();
 
                 if ("[DONE]".equals(data)) {
