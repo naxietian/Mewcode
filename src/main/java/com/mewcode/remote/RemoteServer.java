@@ -561,11 +561,9 @@ public class RemoteServer {
                                 int cols = frame.cols() == null ? 120 : frame.cols();
                                 int rows = frame.rows() == null ? 30 : frame.rows();
                                 try {
-                                    terminals.get(frame.sessionId())
-                                            .filter(s -> !s.isAlive())
-                                            .ifPresent(s -> terminals.close(frame.sessionId()));
-                                    TerminalSession session = terminals.getOrCreate(
+                                    TerminalRegistry.Opened opened = terminals.openOrCreate(
                                             frame.sessionId(), System.getProperty("user.dir"), cols, rows);
+                                    TerminalSession session = opened.session();
                                     attached.put(ctx, frame.sessionId());
                                     // 用户 2026-12-14 定：面板重开呈现"新终端"，不回放历史输出（AC-M4-C4）。
                                     // PTY 进程本身保留，只是不再把旧缓冲塞回 xterm。
@@ -573,7 +571,19 @@ public class RemoteServer {
                                             () -> sendQuiet(ctx, TerminalFrames.exit(-1)));
                                     sendQuiet(ctx, TerminalFrames.ready(frame.sessionId(),
                                             TerminalRegistry.defaultShell(), cols, rows, new byte[0]));
-                                    log("终端打开 session=%s cols=%s rows=%s", frame.sessionId(), cols, rows);
+                                    log("终端打开 session=%s cols=%s rows=%s reused=%s",
+                                            frame.sessionId(), cols, rows, opened.reused());
+                                    if (opened.reused()) {
+                                        // 重开一个仍存活的会话：进程和 ConPTY 屏幕都还在，PowerShell 不会
+                                        // 因为"换了观察者"再打印提示符，而 ready 帧按 AC-M4-C4 不带缓冲，
+                                        // 不触发重绘就是黑屏、直到用户按键才回显（2026-12-16 修）。
+                                        // 服务端只重绘当前屏幕/提示符，历史缓冲仍不回放；失败也不影响会话。
+                                        try {
+                                            session.requestRepaint(cols, rows);
+                                        } catch (Exception error) {
+                                            log("终端重绘失败 session=%s: %s", frame.sessionId(), error);
+                                        }
+                                    }
                                 } catch (Throwable error) {
                                     // C6：启动失败只影响终端面板，事件流/聊天照常。
                                     // 必须 catch Throwable：PTY 原生库初始化失败抛的是

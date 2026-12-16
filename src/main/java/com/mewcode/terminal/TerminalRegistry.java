@@ -7,12 +7,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 每会话至多一个终端（spec C3）。注册表负责创建、复用、跟随与回收；
  * 进程创建藏在 {@link PtyFactory} 后面，Windows/mac/Linux 共用一套逻辑。
  */
 public final class TerminalRegistry {
+
+    /**
+     * 一次 open 的结果。
+     *
+     * @param session 会话句柄
+     * @param reused  true 表示面板是"重开"到一个仍存活的 PTY 上（而非新建），
+     *                调用方应按需触发一次屏幕重绘，否则新观察者看到的是空屏（C3 + AC-M4-C4 的补充）
+     */
+    public record Opened(TerminalSession session, boolean reused) {}
 
     private final PtyFactory factory;
     private final Map<String, TerminalSession> sessions = new ConcurrentHashMap<>();
@@ -28,7 +38,23 @@ public final class TerminalRegistry {
 
     /** 取已有会话；没有就按默认 shell + 项目目录新建。 */
     public TerminalSession getOrCreate(String sessionId, String cwd, int cols, int rows) {
-        return sessions.computeIfAbsent(sessionId, id -> {
+        return openOrCreate(sessionId, cwd, cols, rows).session();
+    }
+
+    /**
+     * 打开会话：已有且仍存活就复用（C3：进程保留），进程已退出则回收后按新会话启动。
+     * 用 {@link Opened#reused()} 区分"重开活会话"与"第一次打开"，前者需要触发重绘。
+     */
+    public Opened openOrCreate(String sessionId, String cwd, int cols, int rows) {
+        TerminalSession previous = sessions.get(sessionId);
+        if (previous != null && !previous.isAlive()) {
+            // 进程已退出（用户 exit / 崩溃）：旧句柄不能复用，回收后按新会话启动。
+            // 条件删除只移除自己看到的那个，避免并发 open 时误杀别人刚建的新会话。
+            if (sessions.remove(sessionId, previous)) previous.close();
+        }
+        AtomicBoolean created = new AtomicBoolean();
+        TerminalSession session = sessions.computeIfAbsent(sessionId, id -> {
+            created.set(true);
             try {
                 PtyProcessHandle process = factory.spawn(defaultShell(), cwd, cols, rows);
                 return new TerminalSession(id, process);
@@ -36,6 +62,7 @@ public final class TerminalRegistry {
                 throw new IllegalStateException("终端启动失败：" + error.getMessage(), error);
             }
         });
+        return new Opened(session, !created.get());
     }
 
     public Optional<TerminalSession> get(String sessionId) {

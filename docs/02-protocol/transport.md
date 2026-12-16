@@ -231,7 +231,7 @@ POST /messages
 
 | 帧 | 必填 | 说明 |
 |---|---|---|
-| `terminal_open` | `sessionId`；`cols`/`rows` 可选（默认 120×30，夹取 2–1000） | 首次打开或切回该会话：复用已有进程，但**不回放历史输出**（C4 由用户 2026-12-14 定：重开呈现新终端） |
+| `terminal_open` | `sessionId`；`cols`/`rows` 可选（默认 120×30，夹取 2–1000） | 首次打开或切回该会话：复用已有进程，但**不回放历史输出**（C4 由用户 2026-12-14 定：重开呈现新终端）。重开一个**仍存活**的会话时，服务端在 `terminal_ready` 之后补一次屏幕重绘（尺寸抖动 + Ctrl+L，见 10.4），让新面板立刻看到当前提示符，而不是黑屏等按键 |
 | `terminal_input` | `data`（base64，解码后 ≤ 256KB） | 按键/粘贴；写入 PTY |
 | `terminal_resize` | `cols`/`rows` | 窗口尺寸变化 |
 | `terminal_close` | — | 只停止跟随（进程保留）；关应用才回收 |
@@ -258,6 +258,7 @@ POST /messages
 - 同一连接同时只跟随一个会话；对未 open 的连接发 input/resize → 回 `terminal_error`，不崩连接。
 - 断开连接（关面板/断网）只解除跟随，PTY 存活；重新 open 复用进程（C3 的核心验收点）。
 - 不做逐帧 `seq`：终端语义是"字节流"，增量即可；**不做重放**（`buffered` 字段保留但恒为空串，见 10.2/10.3）。
+- **重开活会话触发一次重绘**（2026-12-16 修黑屏）：只解除跟随不会让 PowerShell 重新打印提示符，而 `buffered` 恒空，新接上的 xterm 就是空白。服务端检测到 open 复用了仍存活的 `TerminalSession` 时，向 PTY 发一次"重绘触发"：行数先 −1 再还原（ConPTY 对同尺寸 resize 是 no-op，抖动才会重排/重发屏幕缓冲）+ Ctrl+L（0x0C，PSReadLine 的 `ClearScreen`：清屏并重绘当前行；不是回车，不会执行行编辑缓冲）。它只重绘**当前屏幕**，滚动缓冲仍不回放，因此不违反 C4 的"不回放历史输出"；新建会话（首次 open）不发，由新 shell 自己打印提示符。
 
 ### 10.5 版本记录
 
@@ -268,6 +269,7 @@ POST /messages
 | v1.2 | 2026-12-13 | 新增观察模式（§11）：`/events?session=` 路由、只读规则 |
 | v1.3 | 2026-12-14 | 终审对齐：`connected` 删 `serverVersion`；`POST /messages` 实际只回 `{accepted:true}`；终端 open 不再回放历史（`buffered` 恒空） |
 | v1.4 | 2026-12-15 | 阶段 5 D 方向：新增 §5.5 检查点/预览/回滚、§5.6 用量、§5.7 跨会话搜索；勘误 `GET /sessions` 实为数组、回滚体字段为 `id`、空 `q` 不报 400 |
+| v1.5 | 2026-12-16 | 终端重开黑屏修复：`terminal_open` 复用仍存活的会话时，服务端补一次重绘触发（`buffered` 仍恒空、不回放历史） |
 
 ## 11. 观察模式（`?session=`，v1.2 新增）
 

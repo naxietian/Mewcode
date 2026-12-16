@@ -18,6 +18,15 @@ public final class TerminalSession {
     /** 每会话保留的原始输出上限：足够重绘一屏历史，又不至于吃内存。 */
     public static final int MAX_BUFFER = 512 * 1024;
 
+    /**
+     * 重绘触发字节：Ctrl+L（0x0C）。
+     *
+     * <p>PSReadLine 把它绑定为 ClearScreen（清屏后重画提示符与当前输入行），bash/zsh 的
+     * readline 也是 clear-screen；cmd.exe 下它是无副作用的形式换页。它<b>不是</b>回车，
+     * 不会把行编辑缓冲里的半截输入提交执行。
+     */
+    static final byte[] REDRAW_BYTES = {0x0C};
+
     private final String sessionId;
     private final PtyProcessHandle process;
     private final byte[] ring = new byte[MAX_BUFFER];
@@ -114,6 +123,33 @@ public final class TerminalSession {
     public void resize(int cols, int rows) {
         if (closed) return;
         process.resize(Math.max(2, cols), Math.max(2, rows));
+    }
+
+    /**
+     * 面板重开到一个仍存活的会话时，让 shell 把当前屏幕再画一遍（2026-12-16 修黑屏）。
+     *
+     * <p>只"换观察者"不会让交互 shell 重新打印提示符：PTY 进程和 ConPTY 屏幕缓冲都还在，
+     * 但新接上的 xterm 是空的；而 ready 帧按 AC-M4-C4 刻意不带缓冲，于是面板黑屏，
+     * 直到用户按键让 shell 回显。这里用两个正交手段触发重绘，都不写回车、不重启进程：
+     * <ol>
+     *   <li>行数先 -1 再还原：ConPTY 对"尺寸没变化"的 resize 是空操作（pty4j 的
+     *       setWinSize 到了 pty4j/ConPTY 层同样如此），抖动一行才能让它重排/重发屏幕缓冲；
+     *       Unix pty 上则是两次 SIGWINCH，行编辑库也会重画。</li>
+     *   <li>Ctrl+L：交互 shell 清屏并重绘提示符，行编辑缓冲原样保留（见 {@link #REDRAW_BYTES}）。</li>
+     * </ol>
+     *
+     * <p>只重绘"当前屏幕"，不会把 512KB 滚动缓冲倒回去，AC-M4-C4 的 buffered 恒空不受影响。
+     * 会话已关闭时静默返回；写入失败由调用方记录日志，不影响会话本身。
+     */
+    public void requestRepaint(int cols, int rows) throws IOException {
+        if (closed) return;
+        int redrawCols = Math.max(2, cols);
+        int redrawRows = Math.max(2, rows);
+        // 抖动一行：r>2 时向下抖，贴到下限时向上抖，避免被 resize 的 clamp 吞成同尺寸 no-op
+        resize(redrawCols, redrawRows > 2 ? redrawRows - 1 : redrawRows + 1);
+        resize(redrawCols, redrawRows);
+        // 最后补 Ctrl+L，让最终画面是"干净的新终端 + 提示符"，而不是旧屏幕的残留重绘
+        write(REDRAW_BYTES);
     }
 
     public boolean isAlive() {

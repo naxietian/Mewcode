@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -91,6 +93,92 @@ class TerminalSessionTest {
         assertEquals("echo hi\r", pty.written.toString(StandardCharsets.UTF_8));
         assertEquals(1, pty.resizes.size());
         assertArrayEquals(new int[] {120, 40}, pty.resizes.get(0));
+    }
+
+    /** 重开活会话的重绘触发：先抖动行数让 ConPTY 重排，再补 Ctrl+L 清屏重绘提示符。 */
+    @Test
+    void reopenRepaintJigglesRowsThenSendsCtrlL() throws Exception {
+        FakePty pty = new FakePty();
+        TerminalSession session = new TerminalSession("s1", pty);
+        session.start(bytes -> {}, () -> {});
+
+        session.requestRepaint(120, 40);
+
+        assertEquals(2, pty.resizes.size(), "应有一次 rows-1 抖动 + 一次还原");
+        assertArrayEquals(new int[] {120, 39}, pty.resizes.get(0));
+        assertArrayEquals(new int[] {120, 40}, pty.resizes.get(1));
+        byte[] written = pty.written.toByteArray();
+        assertArrayEquals(new byte[] {0x0C}, written, "重绘只能补 Ctrl+L（0x0C），不能写别的字节");
+        for (byte b : written) {
+            assertTrue(b != '\r' && b != '\n', "重绘不能写出会被 shell 当成执行的回车/换行");
+        }
+    }
+
+    /** 面板高度贴到下限（2 行）时不能向下抖，否则会被 resize clamp 吞掉变成 no-op。 */
+    @Test
+    void repaintOnMinimalHeightGrowsThenRestores() throws Exception {
+        FakePty pty = new FakePty();
+        TerminalSession session = new TerminalSession("s1", pty);
+        session.start(bytes -> {}, () -> {});
+
+        session.requestRepaint(80, 2);
+
+        assertEquals(2, pty.resizes.size());
+        assertArrayEquals(new int[] {80, 3}, pty.resizes.get(0));
+        assertArrayEquals(new int[] {80, 2}, pty.resizes.get(1));
+        assertArrayEquals(new byte[] {0x0C}, pty.written.toByteArray());
+    }
+
+    /** 会话已关闭时重绘是静默 no-op，不能把字节写进已销毁的 PTY。 */
+    @Test
+    void repaintAfterCloseIsNoOp() throws Exception {
+        FakePty pty = new FakePty();
+        TerminalSession session = new TerminalSession("s1", pty);
+        session.start(bytes -> {}, () -> {});
+        session.close();
+
+        session.requestRepaint(80, 24);
+
+        assertEquals(0, pty.resizes.size());
+        assertEquals(0, pty.written.size());
+    }
+
+    @Test
+    void reopeningLiveSessionIsReportedAsReused() {
+        AtomicInteger spawns = new AtomicInteger();
+        PtyFactory factory = (shell, cwd, cols, rows) -> {
+            spawns.incrementAndGet();
+            return new FakePty();
+        };
+        TerminalRegistry registry = new TerminalRegistry(factory);
+
+        TerminalRegistry.Opened first = registry.openOrCreate("s1", "D:/work", 100, 30);
+        TerminalRegistry.Opened again = registry.openOrCreate("s1", "D:/work", 120, 40);
+
+        assertFalse(first.reused(), "第一次打开是新会话，不该触发重绘");
+        assertTrue(again.reused(), "重开活会话必须标记 reused，服务端才会触发重绘");
+        assertSame(first.session(), again.session());
+        assertEquals(1, spawns.get(), "重开不能重启 PTY 进程（C3）");
+    }
+
+    @Test
+    void deadSessionIsReplacedOnReopen() {
+        List<FakePty> spawned = new CopyOnWriteArrayList<>();
+        PtyFactory factory = (shell, cwd, cols, rows) -> {
+            FakePty pty = new FakePty();
+            spawned.add(pty);
+            return pty;
+        };
+        TerminalRegistry registry = new TerminalRegistry(factory);
+
+        TerminalRegistry.Opened first = registry.openOrCreate("s1", "D:/work", 100, 30);
+        spawned.get(0).alive = false; // 模拟 shell 自己退出（用户 exit / 崩溃）
+        TerminalRegistry.Opened again = registry.openOrCreate("s1", "D:/work", 100, 30);
+
+        assertFalse(again.reused(), "旧进程已死，重开必须起新会话而不是重绘旧句柄");
+        assertNotSame(first.session(), again.session());
+        assertEquals(2, spawned.size(), "死会话要被回收并重新 spawn");
+        assertTrue(spawned.get(0).destroyed, "死句柄必须回收，避免注册表留下僵尸会话");
     }
 
     @Test
