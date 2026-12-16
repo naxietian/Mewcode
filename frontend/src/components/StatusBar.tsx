@@ -59,15 +59,22 @@ export function StatusBar(props: {
           累计 ↑{fmt(totals.input)} ↓{fmt(totals.output)}
         </Text>
         {hasContext ? (
-          <Progress
-            data-testid="context-bar"
-            data-level={level}
-            value={percent}
-            color={PRESSURE_COLOR[level]}
-            size="sm"
-            w={80}
-            aria-label="上下文占用"
-          />
+          <Group gap={4} align="center" wrap="nowrap">
+            <Progress
+              data-testid="context-bar"
+              data-level={level}
+              value={percent}
+              color={PRESSURE_COLOR[level]}
+              size="sm"
+              w={80}
+              aria-label="上下文占用"
+            />
+            {/* 窗口动辄 128k/1M，小对话的条只有一两个像素：给百分比数字，读数才可见。
+                低于 10% 保留一位小数，避免小对话长期显示 0% 看不出增长。 */}
+            <Text size="xs" c="dimmed" data-testid="context-percent">
+              {percent < 10 ? percent.toFixed(1) : Math.round(percent)}%
+            </Text>
+          </Group>
         ) : null}
       </Group>
     </Group>

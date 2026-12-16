@@ -52,6 +52,14 @@ export function createWindow(url: string, state: WindowState, deps: WindowDeps):
     }
   });
 
+  // F5 刷新：Electron 的 reload 菜单项默认只绑 Ctrl/Cmd+R，验收清单里大家习惯按 F5
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'F5') {
+      event.preventDefault();
+      win.webContents.reload();
+    }
+  });
+
   let timer: NodeJS.Timeout | null = null;
   const report = () => {
     if (timer) clearTimeout(timer);

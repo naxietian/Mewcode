@@ -46,6 +46,12 @@ describe('StatusBar（本轮/累计用量与上下文压力）', () => {
     const bar = screen.getByTestId('context-bar');
     expect(bar).toHaveAttribute('data-level', 'ok');
     expect(progressSection()).toHaveAttribute('aria-valuenow', '25');
+    expect(screen.getByTestId('context-percent')).toHaveTextContent('25%');
+  });
+
+  it('低于 10% 时百分比保留一位小数，小对话能看到增长', () => {
+    renderBar({ context: { used: 611, window: 128_000 } });
+    expect(screen.getByTestId('context-percent')).toHaveTextContent('0.5%');
   });
 
   it('上下文占用 80%–95% 用警示色、≥95% 用危急色', () => {
@@ -69,5 +75,6 @@ describe('StatusBar（本轮/累计用量与上下文压力）', () => {
   it('used 为 0 时即使 window 有值也不渲染压力条', () => {
     renderBar({ context: { used: 0, window: 100_000 } });
     expect(screen.queryByTestId('context-bar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('context-percent')).not.toBeInTheDocument();
   });
 });

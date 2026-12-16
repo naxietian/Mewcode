@@ -177,6 +177,7 @@ export default function App() {
   /** 历史加载/检查点刷新定义在连接 effect 里（共享 cancelled 与 conn）；回滚在 effect 外复用，故用 ref 暴露。 */
   const loadHistoryRef = useRef<((sessionId: string) => Promise<void>) | null>(null);
   const refreshCheckpointsRef = useRef<((sessionId: string) => Promise<void>) | null>(null);
+  const refreshUsageRef = useRef<((sessionId: string) => Promise<void>) | null>(null);
 
   // 主窗口把当前会话同步到 localStorage；观察窗监听 storage 事件判断"未活动"
   useEffect(() => {
@@ -325,6 +326,11 @@ export default function App() {
           setPhase('idle');
           clearBusyBanner();
           void refreshSessions();
+          // 一轮结束后刷新「累计」：新会话/新写入的 .usage.jsonl 只有服务端知道，
+          // 只在打开会话时拉一次会一直停在 0（验收 C1 的回归点）。
+          if (env.type === 'loop_complete' && !observe.enabled) {
+            void refreshUsageRef.current?.(currentId);
+          }
         }
         ingestEvent(env);
       },
@@ -348,6 +354,16 @@ export default function App() {
         if (!cancelled) setCheckpoints(Object.fromEntries(list.map((cp) => [cp.id, cp])));
       } catch {
         /* 检查点列表拿不到不打断对话；时间线只是少一层兜底 */
+      }
+    }
+
+    /** 拉服务端权威累计用量；状态栏「累计」以此为准，失败回退 0 不猜数。 */
+    async function refreshUsage(sessionId: string) {
+      try {
+        const report = await api.usage(sessionId);
+        if (!cancelled) setUsageTotals(report.totals);
+      } catch {
+        if (!cancelled) setUsageTotals({ input: 0, output: 0 });
       }
     }
 
@@ -381,14 +397,8 @@ export default function App() {
           }
         }
         // 累计用量以服务端 totals 为准：拉一次后不再把 usage 事件增量相加（run 快照会重复计数）。
-        // 加载完成前状态栏「累计」为 0；失败也回退 0，不猜数。即「累计」是打开会话时的快照，
-        // 之后 turn_complete 不重拉（按 spec 字面执行）。
-        try {
-          const report = await api.usage(sessionId);
-          if (!cancelled) setUsageTotals(report.totals);
-        } catch {
-          if (!cancelled) setUsageTotals({ input: 0, output: 0 });
-        }
+        // 加载完成前状态栏「累计」为 0；失败也回退 0，不猜数。
+        await refreshUsage(sessionId);
         if (cancelled) return;
         // 刷新后旧审批/追问卡按服务端结算记录置灰，按钮不再出现
         const settled: Record<string, Decision> = {};
@@ -441,6 +451,7 @@ export default function App() {
     }
     loadHistoryRef.current = loadHistory;
     refreshCheckpointsRef.current = refreshCheckpoints;
+    refreshUsageRef.current = refreshUsage;
 
     void (async () => {
       try {
@@ -473,6 +484,7 @@ export default function App() {
       connRef.current = null;
       loadHistoryRef.current = null;
       refreshCheckpointsRef.current = null;
+      refreshUsageRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, currentId]);
