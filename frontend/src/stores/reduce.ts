@@ -54,6 +54,30 @@ export function emptyStream(blocks: Block[] = []): StreamState {
   return { blocks, nextId: blocks.length + 1 };
 }
 
+/**
+ * 本轮「模型已经开始有产出」的事件：收到即说明不该再显示「等待模型响应」占位。
+ * replay_*（用户气泡/历史回放）、connected、usage、context_usage 等控制类事件不算——
+ * 发送后 replay_user 会先到，占位必须留到第一个思考/正文/工具事件才撤。
+ */
+const FIRST_OUTPUT_EVENTS = new Set([
+  'thinking_text',
+  'stream_text',
+  'tool_use',
+  'permission_request',
+  'ask_user',
+  'error',
+  'compact',
+  'retry',
+  'system',
+  'turn_complete',
+  'loop_complete',
+]);
+
+/** @see FIRST_OUTPUT_EVENTS */
+export function isFirstOutputEvent(type: string): boolean {
+  return FIRST_OUTPUT_EVENTS.has(type);
+}
+
 const TODO_STATUSES = new Set(['pending', 'in_progress', 'completed']);
 
 const REWIND_MODE_LABELS: Record<string, string> = {

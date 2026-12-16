@@ -152,6 +152,8 @@ export default function App() {
   const setSessions = useSessionStore((s) => s.setSessions);
   const setCurrent = useSessionStore((s) => s.setCurrent);
   const blocks = useStreamStore((s) => s.blocks);
+  /** 本轮已发送但还没出首字：时间线尾部显示「等待模型响应」占位。 */
+  const awaitingFirstEvent = useStreamStore((s) => s.awaitingFirstEvent);
 
   const pushLocal = useStreamStore((s) => s.pushLocal);
   const commands = useUiStore((s) => s.commands);
@@ -537,6 +539,8 @@ export default function App() {
       await api.sendMessage(text);
       setLastError(null);
       clearBusyBanner();
+      // 服务端已受理：到第一个思考/正文/工具事件之前界面会是静止的，先挂占位
+      useStreamStore.getState().beginTurn();
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -663,6 +667,7 @@ export default function App() {
     }
     // 先本地收尾：不等后端回 loop_complete，"停止"立即变回"发送"，可以接着聊
     setPhase('idle');
+    useStreamStore.getState().endWait();
   }
 
   /** 压测：往时间线灌 n 个本地工具块（只影响前端，不发给后端）。 */
@@ -820,7 +825,7 @@ export default function App() {
                   <Composer
                   onSend={handleSend}
                   onStop={handleStop}
-                  streaming={phase === 'streaming'}
+                  streaming={phase === 'streaming' || awaitingFirstEvent}
                   commands={commands}
                   disabled={!currentId}
                   />
@@ -842,6 +847,7 @@ export default function App() {
               onDecide={handleDecide}
               onAnswer={handleAnswer}
               onRewind={handleRewind}
+              waiting={awaitingFirstEvent}
               readOnly={observe.enabled}
             />
           </Box>

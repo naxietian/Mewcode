@@ -32,4 +32,36 @@ describe('stream store', () => {
     useStreamStore.getState().reset();
     expect(useStreamStore.getState().blocks).toHaveLength(0);
   });
+
+  it('等首字占位：beginTurn 置位，replay_user（用户气泡）不撤，首个思考撤掉', () => {
+    const store = () => useStreamStore.getState();
+    store().beginTurn();
+    expect(store().awaitingFirstEvent).toBe(true);
+
+    store().apply({ type: 'replay_user', seq: 1, sessionId: 'a', ts: 0, data: { text: '你好' } });
+    expect(store().awaitingFirstEvent).toBe(true);
+
+    store().apply({ type: 'thinking_text', seq: 2, sessionId: 'a', ts: 0, data: { text: '想' } });
+    expect(store().awaitingFirstEvent).toBe(false);
+  });
+
+  it('等首字占位：工具事件、回合收尾、reset、endWait 都能撤掉', () => {
+    const store = () => useStreamStore.getState();
+
+    store().beginTurn();
+    store().apply({ type: 'tool_use', seq: 1, sessionId: 'a', ts: 0, data: { toolId: 't1', toolName: 'Bash' } });
+    expect(store().awaitingFirstEvent).toBe(false);
+
+    store().beginTurn();
+    store().apply({ type: 'loop_complete', seq: 2, sessionId: 'a', ts: 0, data: {} });
+    expect(store().awaitingFirstEvent).toBe(false);
+
+    store().beginTurn();
+    store().reset();
+    expect(store().awaitingFirstEvent).toBe(false);
+
+    store().beginTurn();
+    store().endWait();
+    expect(store().awaitingFirstEvent).toBe(false);
+  });
 });

@@ -18,6 +18,8 @@ export interface TimelineProps {
   onRewind?: (checkpoint: Checkpoint, mode: string) => void;
   /** 观察窗：审批/提问卡可看不可点。 */
   readOnly?: boolean;
+  /** 本轮已发送、还没收到第一个思考/正文/工具事件：尾部显示「等待模型响应」占位。 */
+  waiting?: boolean;
 }
 
 /** 时间线：块按到达顺序渲染；思考块默认折叠；滚动自动跟随到底部。 */
@@ -28,15 +30,16 @@ export function Timeline({
   onAnswer = () => undefined,
   onRewind = () => undefined,
   readOnly = false,
+  waiting = false,
 }: TimelineProps) {
   const viewport = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = viewport.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [blocks.length]);
+  }, [blocks.length, waiting]);
 
-  if (blocks.length === 0) {
+  if (blocks.length === 0 && !waiting) {
     return (
       <Box h="100%" style={{ display: 'grid', placeItems: 'center' }}>
         <Text c="dimmed" size="sm">
@@ -60,8 +63,27 @@ export function Timeline({
             readOnly={readOnly}
           />
         ))}
+        {waiting ? <WaitingHint /> : null}
       </Stack>
     </ScrollArea>
+  );
+}
+
+/**
+ * 「等待模型响应…」占位：发送到第一个思考/正文/工具事件之间可能静默几十秒
+ * （服务商排队 / 大上下文首字慢），这段原先界面完全静止。带已等待秒数，
+ * 让用户能区分"在等"和"卡死"。
+ */
+function WaitingHint() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <Text size="xs" c="dimmed" data-testid="waiting-hint" role="status">
+      等待模型响应…{seconds > 0 ? ` 已 ${seconds}s` : ''}
+    </Text>
   );
 }
 
