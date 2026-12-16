@@ -77,4 +77,33 @@ class FileHistoryRewindTest {
         assertTrue(Files.exists(newFile));
         assertEquals("class NewFile {}", Files.readString(newFile));
     }
+
+    /**
+     * D3 回归：快照 N 里文件已是 v2，第 N+1 轮只有对话、没有文件改动，此时回滚到快照 N+1
+     * 应得到 v2 —— 旧实现引用 {@code @v{ver}}（trackEdit 写的是「编辑前内容」）会错误地拿到 v1。
+     */
+    @Test
+    void rewindReturnsContentAtSnapshotTimeEvenWithoutEdits(@TempDir Path base) throws IOException {
+        Path projectDir = base.resolve("project");
+        Files.createDirectories(projectDir);
+        FileHistory fh = new FileHistory(base.toString(), "session-1");
+        Path file = projectDir.resolve("note.txt");
+
+        // 第一轮：新建文件 v1
+        fh.trackEdit(file.toString());
+        Files.writeString(file, "v1");
+        fh.makeSnapshot(4, "第一轮：新建 note.txt v1");
+
+        // 第二轮：改成 v2
+        fh.trackEdit(file.toString());
+        Files.writeString(file, "v2");
+        fh.makeSnapshot(8, "第二轮：note.txt v2");
+
+        // 第三轮：只有对话，没有文件改动
+        fh.makeSnapshot(12, "第三轮：只有对话");
+
+        // 回滚到第三轮快照（对话与文件都回到该时刻的状态）：文件应仍是 v2。
+        fh.rewind(2);
+        assertEquals("v2", Files.readString(file));
+    }
 }

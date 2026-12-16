@@ -114,14 +114,29 @@ public class FileHistory {
     }
 
     private String backupName(String filePath, int version) {
+        return hashPrefix(filePath) + "@v" + version;
+    }
+
+    /**
+     * 快照备份名：独立命名空间 {@code hash@s{snapshotId}}。
+     *
+     * <p>不能用 {@code @v{ver}}：那是 trackEdit 记录「本次编辑之前内容」的槽位，会被下一次
+     * 编辑覆盖，导致回滚到快照时拿到编辑前/编辑后的错误内容（见 D3 回归）。也不复用同一个
+     * 名字多次写快照，避免未走 trackEdit 的改动（如 Bash 改文件）互相覆盖。
+     */
+    private String snapshotBackupName(String filePath, long snapshotId) {
+        return hashPrefix(filePath) + "@s" + snapshotId;
+    }
+
+    private String hashPrefix(String filePath) {
         try {
             var md = MessageDigest.getInstance("SHA-256");
             byte[] hash = md.digest(filePath.getBytes());
-            return "%02x%02x%02x%02x%02x%02x%02x%02x@v%d".formatted(
+            return "%02x%02x%02x%02x%02x%02x%02x%02x".formatted(
                     hash[0], hash[1], hash[2], hash[3],
-                    hash[4], hash[5], hash[6], hash[7], version);
+                    hash[4], hash[5], hash[6], hash[7]);
         } catch (Exception e) {
-            return "backup-" + filePath.hashCode() + "@v" + version;
+            return "backup-" + filePath.hashCode();
         }
     }
 
@@ -158,27 +173,29 @@ public class FileHistory {
      * @param userText     触发此快照的用户消息文本
      */
     public synchronized Snapshot makeSnapshot(int messageIndex, int recordCount, String userText) {
+        long snapshotId = nextId;
         var backups = new LinkedHashMap<String, Backup>();
         for (var entry : trackedFiles.entrySet()) {
             String path = entry.getKey();
             int ver = entry.getValue();
-            String bpName = backupName(path, ver);
+            String bpName = snapshotBackupName(path, snapshotId);
 
             if (persistenceEnabled) {
                 Path bp = sessionDir.resolve(bpName);
-                // 如果备份文件缺失（本轮新建的文件），备份当前状态
-                if (!Files.exists(bp)) {
-                    try {
-                        byte[] data = Files.readAllBytes(Path.of(path));
-                        Files.write(bp, data);
-                    } catch (IOException ignored) {}
-                }
+                // 快照语义 = 「此刻该文件的内容」：总是写当前内容，保证回滚到本快照时拿到的是
+                // 快照时刻的状态（而不是上一次编辑之前的内容）。文件此刻不存在则不写备份，
+                // 回滚时读到缺失备份即按「删除」处理。
+                try {
+                    byte[] data = Files.readAllBytes(Path.of(path));
+                    Files.write(bp, data);
+                } catch (IOException ignored) {}
             }
 
             backups.put(path, new Backup(bpName, ver));
         }
 
-        Snapshot snap = new Snapshot(nextId++, messageIndex, recordCount, userText, backups, Instant.now());
+        Snapshot snap = new Snapshot(snapshotId, messageIndex, recordCount, userText, backups, Instant.now());
+        nextId = snapshotId + 1;
         snapshots.add(snap);
 
         while (snapshots.size() > MAX_SNAPSHOTS) {
