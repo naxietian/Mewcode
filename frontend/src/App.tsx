@@ -423,7 +423,7 @@ export default function App() {
           return;
         }
         if (e instanceof ApiError && e.status === 409) {
-          setBanner('上一轮还在执行，等它结束再切换会话');
+          flashBanner(setBanner, '上一轮还在执行，等它结束再切换会话');
           // 切换没生效：把侧栏选中项退回服务端仍在跑的会话，否则界面与实际会话不一致
           if (serverSessionRef.current) setCurrent(serverSessionRef.current);
           return;
@@ -466,7 +466,7 @@ export default function App() {
           return;
         }
         if (e instanceof ApiError && e.status === 409) {
-          setBanner('上一轮还在执行，等它结束再切换会话');
+          flashBanner(setBanner, '上一轮还在执行，等它结束再切换会话');
           // 切换没生效：把侧栏选中项退回服务端仍在跑的会话，否则界面与实际会话不一致
           if (serverSessionRef.current) setCurrent(serverSessionRef.current);
           // 搜索跳转也一并放弃：切不过去就不该等它
@@ -498,7 +498,7 @@ export default function App() {
     const target = blocks.find((b) => typeof b.record === 'number' && b.record >= anchor.record)?.record;
     setAnchor(null);
     if (typeof target !== 'number' || !revealBlock(target)) {
-      setBanner('已打开会话；该消息较早，请向上翻阅');
+      flashBanner(setBanner, '已打开会话；该消息较早，请向上翻阅');
     }
     // revealBlock 每次渲染都是新函数，放进依赖只会无限重跑
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -527,7 +527,7 @@ export default function App() {
   /** 返回 true=服务端已接受（输入框可清空），false=没发出去（前端恢复草稿）。 */
   async function handleSend(text: string): Promise<boolean> {
     if (observe.enabled) {
-      setBanner('观察窗只读，不能发送消息');
+      flashBanner(setBanner, '观察窗只读，不能发送消息');
       return false;
     }
     if (!token) return false;
@@ -540,7 +540,7 @@ export default function App() {
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setBanner('上一轮还在执行，等它结束再发');
+        flashBanner(setBanner, '上一轮还在执行，等它结束再发');
         return false;
       }
       const msg = e instanceof Error ? e.message : String(e);
@@ -560,7 +560,7 @@ export default function App() {
       setSessions(list);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setBanner('上一轮还在执行，等它结束再新建会话');
+        flashBanner(setBanner, '上一轮还在执行，等它结束再新建会话');
         return;
       }
       setLastError(e instanceof Error ? e.message : String(e));
@@ -569,7 +569,7 @@ export default function App() {
 
   async function handleDecide(id: string, decision: Decision) {
     if (observe.enabled) {
-      setBanner('观察窗只读，不能审批');
+      flashBanner(setBanner, '观察窗只读，不能审批');
       return;
     }
     setDecisions((d) => decide({ decided: d }, id, decision).decided);
@@ -584,7 +584,7 @@ export default function App() {
 
   function handleAnswer(id: string, answers: Answer[]) {
     if (observe.enabled) {
-      setBanner('观察窗只读，不能回答提问');
+      flashBanner(setBanner, '观察窗只读，不能回答提问');
       return;
     }
     // 后端 AskUserTool 要 {问题: 答案} 的 map；发数组会被 Jackson 当 List 而静默丢弃
@@ -608,7 +608,7 @@ export default function App() {
    */
   async function handleRewind(checkpoint: Checkpoint, mode: string) {
     if (observe.enabled) {
-      setBanner('观察窗只读，不能回滚');
+      flashBanner(setBanner, '观察窗只读，不能回滚');
       return;
     }
     if (!currentId) return;
@@ -640,11 +640,11 @@ export default function App() {
       );
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setBanner('正在生成，稍后再回滚');
+        flashBanner(setBanner, '正在生成，稍后再回滚');
         return;
       }
       if (e instanceof ApiError && e.status === 410) {
-        setBanner('该检查点已过期');
+        flashBanner(setBanner, '该检查点已过期');
         // 过期检查点不该留在时间线上让人反复点
         void refreshCheckpointsRef.current?.(currentId);
         return;
@@ -760,7 +760,7 @@ export default function App() {
   /** 搜索命中：同会话直接落锚点；跨会话先切会话，等历史回放完由上面的 effect 落点。 */
   function handleOpenSearchHit(hit: SearchHit, match: SearchMatch) {
     if (observe.enabled) {
-      setBanner('观察窗只读，不能切换会话');
+      flashBanner(setBanner, '观察窗只读，不能切换会话');
       return;
     }
     setAnchor({ sessionId: hit.sessionId, record: match.record });

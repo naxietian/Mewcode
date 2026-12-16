@@ -151,6 +151,15 @@ public class OpenAiCompatClient implements LlmClient {
                 handleSseData(data, queue, toolNames, toolArgs, toolIds, reasoningAccum, stop);
             }
         }
+
+        // 对端直接关流（没有 [DONE]，也没有 usage-only chunk）时也必须收尾。
+        // 以前这条路径什么都不发：文本已经流完了，消费方却在空队列上干等 30 秒，
+        // 最后报 "Stream timeout"——大上下文/长输出时网关提前断开很常见，
+        // 于是长回合看起来"卡住然后超时"，其实内容早就收完了。
+        flushPendingToolCalls(queue, toolNames, toolArgs, toolIds);
+        if (!stop.ended) {
+            queue.put(new StreamEvent.StreamEnd(stop.reason, 0, 0));
+        }
     }
 
     // ------------------------------------------------------------------

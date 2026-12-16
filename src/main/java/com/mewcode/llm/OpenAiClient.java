@@ -95,6 +95,8 @@ public class OpenAiClient implements LlmClient {
         var jsonAccum = new StringBuilder();
         var reasoningText = new StringBuilder();
         String reasoningId = "";
+        // 是否已收到 completed 终态：没有就说明流被提前关掉，循环结束后要补一个 StreamEnd
+        boolean ended = false;
 
         try (StreamResponse<ResponseStreamEvent> streamResponse =
                      sdkClient.responses().createStreaming(paramsBuilder.build())) {
@@ -153,7 +155,25 @@ public class OpenAiClient implements LlmClient {
                     }
                     queue.put(new StreamEvent.StreamEnd(
                             "end_turn", inputTokens, outputTokens, cacheReadTokens, 0));
+                    ended = true;
                 }
+            }
+
+            // 与 OpenAI 兼容客户端同理：流被对端提前关掉（等不到 completed 事件）时
+            // 也要收尾，否则消费方会在空队列上等满超时，把一次正常的回答报成超时。
+            if (!ended) {
+                if (!currentToolName.isEmpty()) {
+                    Map<String, Object> args;
+                    try {
+                        @SuppressWarnings("unchecked")
+                        var parsed = MAPPER.readValue(jsonAccum.toString(), Map.class);
+                        args = parsed;
+                    } catch (Exception ex) {
+                        args = Map.of();
+                    }
+                    queue.put(new StreamEvent.ToolCallComplete(currentCallId, currentToolName, args));
+                }
+                queue.put(new StreamEvent.StreamEnd("end_turn", 0, 0));
             }
         }
     }

@@ -120,6 +120,12 @@ public class RemoteServer {
     private volatile boolean streaming;
     private volatile Thread streamThread;
     private BlockingQueue<AgentEvent> agentQueue;
+    /**
+     * 事件总线连续静默多久才判定这一轮卡死。
+     * <p>要盖住"等首字"（大上下文几十秒）和"自动压缩先跑摘要调用"这两种正常静默；
+     * 真正的死锁没有事件，10 分钟足够暴露，也不会把正常长回合误杀。
+     */
+    private static final long STREAM_SILENCE_LIMIT_MS = 10 * 60_000L;
 
     // ── 用量落账（Session Memory Task 6）──────────────────────────────
     // UsageEvent 的 input/output 是**本 run 累计值**（Agent.totalInput/totalOutput），
@@ -1311,6 +1317,10 @@ public class RemoteServer {
     private void consumeAgentEvents() {
         var streamBuf = new StringBuilder();
         long startTime = System.currentTimeMillis();
+        // 事件队列空不代表卡死：大上下文的首字可能要等几十秒，自动压缩还要先跑一次
+        // 摘要调用（同样走 LLM）。以前 30 秒一次空轮询就判 "Stream timeout"，
+        // 压测里明明在正常生成也会被判死。现在改成累计静默超时才报。
+        long silenceMs = 0;
 
         while (true) {
             AgentEvent event;
@@ -1326,9 +1336,14 @@ public class RemoteServer {
                 if (!approvals.pendingIds().isEmpty()) {
                     continue;
                 }
+                silenceMs += 30_000;
+                if (silenceMs < STREAM_SILENCE_LIMIT_MS) {
+                    continue;
+                }
                 broadcast(Map.of("type", "error", "data", Map.of("message", "Stream timeout")));
                 break;
             }
+            silenceMs = 0;
 
             switch (event) {
                 case AgentEvent.StreamText e -> {

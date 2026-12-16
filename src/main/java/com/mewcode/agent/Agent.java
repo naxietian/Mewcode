@@ -29,6 +29,15 @@ public class Agent {
     private static final int MAX_OUTPUT_RECOVERIES = 3;
 
     /**
+     * 流式事件的空闲等待上限。
+     * <p>首字（TTFT）要单独放宽：上下文接近窗口、或服务商侧排队时，几十秒才吐第一个
+     * token 是常态，用同一个 30 秒判会在大上下文压测里误报 "Stream timeout"。
+     * 已经开流之后，长时间没有增量才更像真卡死，用短一些的值。
+     */
+    private static final long FIRST_EVENT_TIMEOUT_SEC = 180;
+    private static final long STREAM_IDLE_TIMEOUT_SEC = 90;
+
+    /**
      * 延迟工具清单提醒的固定开头。用它在历史里回认这条提醒还在不在：compact 把历史
      * 压成摘要之后原来那条就没了，得重发一遍。
      */
@@ -305,11 +314,15 @@ public class Agent {
             int turnInput = 0, turnOutput = 0;
             int turnCacheRead = 0, turnCacheCreation = 0;
             boolean streamError = false;
+            // 是否已经收到过本轮流式增量（用于区分"等首字"和"流中断"）
+            boolean streamIdleSeen = false;
 
             while (true) {
                 StreamEvent event;
+                // 还没收到任何增量时按首字预算等，收到过就按增量空闲预算等
+                long waitSec = streamIdleSeen ? STREAM_IDLE_TIMEOUT_SEC : FIRST_EVENT_TIMEOUT_SEC;
                 try {
-                    event = streamQueue.poll(30, TimeUnit.SECONDS);
+                    event = streamQueue.poll(waitSec, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
@@ -319,6 +332,7 @@ public class Agent {
                     putSafe(queue, new AgentEvent.ErrorEvent("Stream timeout"));
                     return;
                 }
+                streamIdleSeen = true;
 
                 switch (event) {
                     case StreamEvent.TextDelta td -> {
