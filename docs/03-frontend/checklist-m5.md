@@ -2,23 +2,23 @@
 
 > 上位：`spec-m5.md`（AC-M5-1…）、`plan-m5-session-memory.md`
 > 自动验收：`scripts/accept-m5.ps1`（6 步，模型无关）+ 打包产物冒烟（内置 JRE/jar 5 步）
-> 归档产物：`desktop\release31\`（0.1.1，tar 取自 `m5-d` / `8c17a1c3`）
+> 归档产物：初次交付 `desktop\release31\`（0.1.1，tag `m5-d` / `8c17a1c3`）；**最终验收归档 `desktop\release36\`**（含 D 段回归修复、终端重开重绘、等首字占位）
 > 用法：手工项按「操作 → 发给 AI 的话 → 期望」逐条走；结果填在文末表里。**标记「需真实模型」的项会消耗 token。**
 
 ## 1. 自动验收（先跑，不用模型）
 
 | # | 检查 | 命令（仓库根目录） | 通过标准 |
 |---|---|---|---|
-| 1 | 全量后端测试 | `.\gradlew.bat test` | 457 项全绿（74 类） |
-| 2 | 前端质量 | `cd frontend; npx tsc --noEmit; npx vitest run` | tsc 0 错；156 项全绿（27 文件） |
+| 1 | 全量后端测试 | `.\gradlew.bat test` | 466 项全绿（76 类，4 skipped） |
+| 2 | 前端质量 | `cd frontend; npx tsc --noEmit; npx vitest run` | tsc 0 错；163 项全绿（27 文件） |
 | 3 | M5 端点验收 | `pwsh -NoProfile -File scripts\accept-m5.ps1` | 最后一行 `accept-m5：6/6 PASS` |
 | 4 | 打包产物冒烟 | `pwsh -NoProfile -File scripts\accept-m5-packaged.ps1`（自动找已解压的 win-unpacked，用包内 JRE 起包内 jar，再打 5 个端点） | 最后一行 `accept-m5-packaged：5/5 PASS` |
 
 ## 2. 准备
 
-1. 二选一启动（**都用 release31 产物，不要用仓库里旧的 `release30`**）：
-   - 安装包：双击 `desktop\release31\mewcode-0.1.1-setup.exe` → SmartScreen「更多信息 → 仍要运行」→ 完成后从开始菜单启动；
-   - 免安装：解压 `desktop\release31\mewcode-0.1.1-win-unpacked.zip` → 双击根目录 `启动-mewcode.cmd`。
+1. 二选一启动（**都用 release36 产物，不要用仓库里旧的 `release30`/`release31`**）：
+   - 安装包：双击 `desktop\release36\mewcode-0.1.1-setup.exe` → SmartScreen「更多信息 → 仍要运行」→ 完成后从开始菜单启动；
+   - 免安装：解压 `desktop\release36\mewcode-0.1.1-win-unpacked.zip` → 双击根目录 `启动-mewcode.cmd`。
 2. 首次启动按向导填模型提供商/通道/API Key；确认能正常收到回复（只出现发送气泡不算通）。
 3. 新建一个**空会话**专用于本次验收，工作区选一个可写目录（下文用 `D:\mewcode-m5-test\`）。
 
@@ -48,9 +48,10 @@
 | B5 | 搜中文词（如 `你好`）和英文词（如 `mewcode`）各一次 | 都能命中；中文不乱码 |
 | B6 | 重启应用后再搜同一词（如 `计划`） | 结果与重启前一致（扫磁盘 jsonl，不依赖内存） |
 
-### C 段：用量与上下文（需真实模型）(C1/C2 已按截图确认；C3 F5 待实测)(过)
+### C 段：用量与上下文（需真实模型）（过）
 
 > release34 修复：C1 累计随每轮刷新；C2 占用条加百分比读数（含 3~4 轮后变黄红）；C3 桌面端 F5 已绑定。
+> 2026-12-17 用户复验确认：C1/C2/C3 均通过（C3 桌面端 F5 后「累计」从服务端恢复、本轮重置、上下文条仍在）。
 
 | AC | 操作 | 期望 |
 |---|---|---|
@@ -97,13 +98,13 @@
 
 | 段 | 结果 | 备注（失败项写现象 + 截图/时间） |
 |---|---|---|
-| 自动 1–4 | ☐ 全 PASS / ☐ 有失败 | 过 |
-| A 检查点回滚 | ☐ PASS / ☐ 失败 | 过 |
-| B 搜索 | ☐ PASS / ☐ 失败 | 过 |
-| C 用量上下文 | ☐ PASS / ☐ 失败 | 过 |
-| D 压缩可视化 | ☐ PASS / ☐ 失败 | 过 |
-| E 回归 | ☐ PASS / ☐ 失败 | 过 |
-| F 打包专项 | ☐ PASS / ☐ 失败 | 过 |
+| 自动 1–4 | ✅ 全 PASS | 过（466 后端 / 163 前端；accept-m5 6/6、packaged 5/5） |
+| A 检查点回滚 | ✅ PASS | 过 |
+| B 搜索 | ✅ PASS | 过 |
+| C 用量上下文 | ✅ PASS | 过（含 C3 桌面端 F5，2026-12-17 复验） |
+| D 压缩可视化 | ✅ PASS | 过（2026-12-16 实测；含快照覆盖回归修复） |
+| E 回归 | ✅ PASS | 过 |
+| F 打包专项 | ✅ PASS | 过（release36） |
 
 ## 5. 排查提示
 

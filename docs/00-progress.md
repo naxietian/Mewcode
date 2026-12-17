@@ -4,7 +4,7 @@
 > 规则：每通过一个审批点，更新本文件的「当前阶段 / 已完成 / 下一步」三节。
 
 **项目**：mewcode-java 可视化前端 v1（TUI 内核已有，补 Web 前端 + Electron 壳）
-**更新**：2026-12-15
+**更新**：2026-12-17
 
 ## 协作约定（任何会话、任何分叉都必须遵守）
 
@@ -52,6 +52,19 @@
 - [x] 发布归档 **`desktop\release31`**（2026-12-15）：`mewcode-0.1.1-setup.exe`（218,144,152B，sha256 `CAF6D560…`，未签名 + `signing-skipped.txt`）、`mewcode-0.1.1-win-unpacked.zip`（268,903,246B，271 项，sha256 `B65AE73B…`，根目录解压即用）、`SHA256SUMS.txt`、`README-release31.md`。
   - 打包取自 **`m5-d` tag / `8c17a1c3`**；`main` 与 `m5-d` tag 已推 `origin`。
   - 证据：`accept-m5.ps1`（pwsh 7 + Windows PowerShell 5.1）**6/6 PASS**；打包产物冒烟（win-unpacked 内置 JRE + 内置 jar）**5/5 PASS**（healthz / checkpoints / usage / search / rewind 410）；打包前全量 `gradlew test` **457/457**、vitest **156/156**、`tsc` 0。
+
+**阶段 5 收尾关账**（2026-12-17）：用户按 `checklist-m5.md` 手工复验 **A–F 段全部 PASS**（含 D1–D4 压缩可视化/压缩后回滚、C3 桌面端 F5）。自动项 `accept-m5` 6/6、`accept-m5-packaged` 5/5。
+
+- 验收轮修复（release32→36，全部计划外、已进主线）：
+  - `794fa9ff fix(web): 回滚后发送被吞与忙提示不消失`；`9e9b4d70` 修正 B1 搜索示例词。
+  - `087fc68f fix(ui): 累计用量随每轮刷新、上下文占用条加百分比读数、桌面端支持 F5 刷新`（C1/C2/C3）。
+  - `c226d61d fix(llm): 关流兜底补 StreamEnd + 放宽空闲超时；一次性提示 3 秒自动消失`（D1 大上下文长输出误报 `Stream timeout`、一次性提示常驻）。
+  - `2ea27df1 fix(filehistory): 快照按 @s{id} 独立存盘`（D3 抓到回归：同一文件多轮编辑后检查点备份互相覆盖，回滚会还原成错误版本）。
+  - `f0f7878e fix(terminal): 重开仍存活的终端补一次屏幕重绘`（M4 C4 重开黑屏、要按键才出提示符）。
+  - `8c7fde6d` 首字延迟分段计时（`MEWCODE_TIMING=1` 开启，默认关闭）；`1f099fb7` 等首字占位「等待模型响应… 已 Ns」。
+- 证据：后端 `gradlew test --offline` → **76 suites / 466 tests（4 skipped）0 失败**；前端 `vitest` → **27 文件 / 163 项**；`tsc --noEmit` 0 错；`accept-m5-packaged.ps1` 对 release36 **5/5 PASS**；`git` `main` 已推 `origin`。
+- **最终验收归档 `desktop\release36`**（2026-12-16 出包，2026-12-17 关账）：`mewcode-0.1.1-setup.exe`（218,146,419B，sha256 `DB06CDE5…C2638E`）、`mewcode-0.1.1-win-unpacked.zip`（268,906,562B，271 项，sha256 `081C4AF6…F33A00`）、`SHA256SUMS.txt`、`README-release36.md`；包内 `resources\mewcode.jar` 89,183,213B，sha256 `7391EBD9…275B1F`，与 `build\libs\mewcode.jar` 一致。
+- 已知 minor（不阻塞交付）：实时 usage 不刷「累计」（刷新页面才更新）、rewind 不回滚 `.usage` 侧车、观察窗遇 `/clear` 会空屏。
 
 ## 阶段 3 收尾（2026-12-13，完成）
 
@@ -134,6 +147,8 @@
 - [x] 阶段 3（体验补全）实现与验收（2026-12-11 ~ 12-13，`release29`）：历史持久化、工具输出流式（顺带修超时挂死 bug）、启动器沙箱降级、Markdown 导出；`accept-m3` PASS 4/4；用户 AC-M3-1…6 全过
 
 ## 下一步（按序）
+
+**阶段 5（m5）已关账并归档（2026-12-17）**：用户 A–F 段手工复验全 PASS；最终验收归档 `desktop\release36`（详见「当前阶段」M5 收尾关账段）。
 
 **阶段 4（m4）已关账并归档（2026-12-14）**：实现 + 自动验收（6/6 可复现）+ 用户手工复验（B/C/D/E）全部通过，终审问题已修完，发布归档 `desktop\release30`。
 
